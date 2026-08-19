@@ -4,6 +4,9 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
+using System.Diagnostics;
+using System.IO;
+using Microsoft.Win32;
 using PMC_Wholesale_POS.Helpers;
 using PMC_Wholesale_POS.Models;
 using PMC_Wholesale_POS.Services;
@@ -387,6 +390,7 @@ namespace PMC_Wholesale_POS.ViewModels
         public ICommand ViewBillCommand { get; }
         public ICommand PrintBillCommand { get; }
         public ICommand PrintLedgerCommand { get; }
+        public ICommand SaveLedgerPdfCommand { get; }
         public ICommand OpenReturnDetailCommand { get; }
         public ICommand CloseReturnDetailCommand { get; }
         public ICommand CloseBillDetailCommand { get; }
@@ -420,6 +424,7 @@ namespace PMC_Wholesale_POS.ViewModels
             ViewBillCommand         = new RelayCommand(obj => ViewLedgerRow(obj));
             PrintBillCommand        = new RelayCommand(obj => PrintLedgerRow(obj));
             PrintLedgerCommand      = new RelayCommand(_ => PrintLedger());
+            SaveLedgerPdfCommand    = new RelayCommand(_ => SaveLedgerPdf());
             OpenReturnDetailCommand = new RelayCommand(obj => OpenReturnDetail(obj as BillAuditTimelineEntry));
             CloseReturnDetailCommand= new RelayCommand(_ => SelectedReturnDetail = null);
             CloseBillDetailCommand  = new RelayCommand(_ => CloseBillDetail());
@@ -1079,6 +1084,66 @@ namespace PMC_Wholesale_POS.ViewModels
             {
                 AppLogger.Error("Failed to print bill from ledger", ex);
                 ShowPopupError("Failed to print bill.");
+            }
+        }
+
+        private void SaveLedgerPdf()
+        {
+            if (Customer == null)
+            {
+                ShowPopupError("No customer selected.");
+                return;
+            }
+            if (LedgerEntries.Count == 0)
+            {
+                ShowPopupError("No ledger entries found to save.");
+                return;
+            }
+
+            try
+            {
+                var safeName = string.Concat((Customer.FullName ?? "Customer")
+                    .Where(ch => !Path.GetInvalidFileNameChars().Contains(ch)));
+                if (string.IsNullOrWhiteSpace(safeName))
+                    safeName = "Customer";
+
+                var dlg = new SaveFileDialog
+                {
+                    Filter = "PDF (*.pdf)|*.pdf",
+                    FileName = $"PMC_Ledger_{safeName}_{DateTime.Now:yyyyMMdd}.pdf",
+                    OverwritePrompt = true
+                };
+                if (dlg.ShowDialog() != true)
+                    return;
+
+                var pdfRows = LedgerEntries.Select(r => new LedgerPdfRow
+                {
+                    CreatedAt = r.CreatedAt,
+                    InvoiceDisplay = r.InvoiceDisplay,
+                    SubtotalDisplay = r.SubtotalDisplay,
+                    PreviousCredit = r.PreviousCredit,
+                    TotalBanam = r.TotalBanam,
+                    ReceivedAmount = r.ReceivedAmount,
+                    PendingCredit = r.PendingCredit,
+                    IsPayment = r.IsPayment,
+                    IsOpening = r.Bill?.IsOpeningBalance == true
+                }).ToList();
+
+                LedgerPdfService.Save(dlg.FileName, Customer, pdfRows, TotalCredit, TotalPaid, TotalPending);
+                ShowPopupSuccess("Ledger PDF saved.");
+                try
+                {
+                    Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
+                }
+                catch
+                {
+                    /* file is saved even if the viewer cannot open */
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to save ledger PDF", ex);
+                ShowPopupError("Failed to save ledger PDF.");
             }
         }
 

@@ -20,7 +20,7 @@
         <StackPanel Grid.Row="0" Margin="0,0,0,20">
             <TextBlock Text="📦 Item Management" FontSize="24" FontWeight="Bold"
                        Foreground="{DynamicResource TextBrush}" Margin="0,0,0,4"/>
-            <TextBlock Text="Add or update product names and category · each English name must be unique"
+            <TextBlock Text="Add or update product names and category"
                        FontSize="13" Foreground="{DynamicResource SubTextBrush}"/>
         </StackPanel>
 

@@ -574,6 +574,8 @@ namespace PMC_Wholesale_POS.ViewModels
         public double StatCashInDrawer { get => _statCashInDrawer; set => SetProperty(ref _statCashInDrawer, value); }
         private double _statOnlinePayments;
         public double StatOnlinePayments { get => _statOnlinePayments; set => SetProperty(ref _statOnlinePayments, value); }
+        private double _statTotalReceived;
+        public double StatTotalReceived { get => _statTotalReceived; set => SetProperty(ref _statTotalReceived, value); }
         public ObservableCollection<string> AvailableAddresses { get; } = new();
         private string? _selectedBillingAddress;
         public string? SelectedBillingAddress { get => _selectedBillingAddress; set { _selectedBillingAddress = value; OnPropertyChanged(nameof(SelectedBillingAddress)); } }
@@ -1905,8 +1907,9 @@ namespace PMC_Wholesale_POS.ViewModels
             StatCredit = _billService.GetTodayTotalCredit();
             StatRecoveredCredit = _billService.GetTodayRecoveredCredit();
             StatStoreCredit = _billService.GetTodayStoreCredit();
-            StatCashInDrawer = _billService.GetTodayCashInDrawer();
+            StatCashInDrawer = _billService.GetTodayCashWasuli();
             StatOnlinePayments = _billService.GetTodayOnlinePayments();
+            StatTotalReceived = _billService.GetTodayTotalReceived();
 
             // Populate breakdown tooltip
             var from = DateTime.Today;

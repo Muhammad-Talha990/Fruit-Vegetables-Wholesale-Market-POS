@@ -30,7 +30,7 @@ namespace PMC_Wholesale_POS.Data
 
             DbPath = Path.Combine(appFolder, DbFileName);
             TryMigrateFromPreviousIdentity(appDataPath, appFolder, DbPath);
-            ConnectionString = $"Data Source={DbPath}";
+            ConnectionString = $"Data Source={DbPath};Cache=Shared;Pooling=True";
         }
 
         /// <summary>

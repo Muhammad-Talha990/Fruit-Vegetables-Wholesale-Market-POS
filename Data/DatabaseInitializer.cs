@@ -36,6 +36,7 @@ namespace PMC_Wholesale_POS.Data
                 SeedCategories(conn);
                 EnsureStaticCategoriesOnly(conn);
                 EnsureItemCatalogColumns(conn);
+                CatalogSeed.Seed(conn);
                 LinkBundledItemImages(conn);
                 EnsureBillItemColumns(conn);
                 EnsureBillColumns(conn);

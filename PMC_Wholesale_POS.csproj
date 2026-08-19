@@ -23,7 +23,10 @@
 
     <ItemGroup>
     <Resource Include="Assets\logo.png" />
-    <Resource Include="Assets\logo.ico" />
+    <!-- Win32 / shortcut icon is regenerated from logo.png; copy beside the EXE. -->
+    <Content Include="Assets\logo.ico">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
     <!-- Copy all product photos next to the EXE so menu cards can load them -->
     <Content Include="Assets\Products\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

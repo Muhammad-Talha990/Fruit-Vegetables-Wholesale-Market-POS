@@ -181,6 +181,18 @@ namespace PMC_Wholesale_POS.Models
         public string PaymentStatusColor => PaymentStatus == "Paid" ? "#22C55E" : "#F59E0B";
         public bool HasPendingCredit => Credit > 0.01;
 
+        /// <summary>Display-only status for reports row coloring. Does not change billing rules.</summary>
+        public string ReportBillKind =>
+            IsPaymentReceipt ? "Payment" : (Credit > 0.01 ? "Credit" : "Paid");
+
+        public string ReportStatusLabel => ReportBillKind;
+        public string ReportStatusBackground =>
+            IsPaymentReceipt ? "#DBEAFE" : HasPendingCredit ? "#FFF7ED" : "#ECFDF5";
+        public string ReportStatusBorderBrush =>
+            IsPaymentReceipt ? "#93C5FD" : HasPendingCredit ? "#FDBA74" : "#86EFAC";
+        public string ReportStatusForeground =>
+            IsPaymentReceipt ? "#1E3A8A" : HasPendingCredit ? "#C2410C" : "#166534";
+
         public ObservableCollection<BillDescription> Items { get; set; } = new();
         public ObservableCollection<BillDescription> ReturnedItems { get; set; } = new();
         public ObservableCollection<CreditPayment> PaymentLogs { get; set; } = new();

@@ -141,6 +141,15 @@ namespace PMC_Wholesale_POS.ViewModels
         private ReportsViewModel ActivateReports()
         {
             var vm = _serviceProvider.GetRequiredService<ReportsViewModel>();
+            if (!_reportsLedgerWired)
+            {
+                vm.ViewLedgerRequested += customerId =>
+                {
+                    PendingLedgerCustomerId = customerId;
+                    NavigateTo("CustomerLedger");
+                };
+                _reportsLedgerWired = true;
+            }
             vm.OnActivated();
             return vm;
         }
@@ -163,6 +172,7 @@ namespace PMC_Wholesale_POS.ViewModels
         }
 
         private bool _customersLedgerWired;
+        private bool _reportsLedgerWired;
         private bool _ledgerBackWired;
         private bool _dashboardEditWired;
 

@@ -190,24 +190,26 @@
         <Border Grid.Row="0" Background="#1B4332" CornerRadius="8" Padding="8,4" Margin="0,0,0,4">
             <UniformGrid Columns="5">
                 <StackPanel HorizontalAlignment="Center">
-                    <TextBlock Text="Sales" FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Total Sales Today آج کی کل فروخت" FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
                     <TextBlock Text="{Binding StatTotalSales, StringFormat='Rs.{0:N0}'}" FontSize="12" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel HorizontalAlignment="Center">
-                    <TextBlock Text="Credit Due" FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Customer Credits سابقہ بنام" FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
                     <TextBlock Text="{Binding StatCredit, StringFormat='Rs.{0:N0}'}" FontSize="12" FontWeight="Bold" Foreground="#EF9A9A" HorizontalAlignment="Center"/>
                 </StackPanel>
+               
                 <StackPanel HorizontalAlignment="Center">
-                    <TextBlock Text="Recovered" FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
-                    <TextBlock Text="{Binding StatRecoveredCredit, StringFormat='Rs.{0:N0}'}" FontSize="12" FontWeight="Bold" Foreground="#CE93D8" HorizontalAlignment="Center"/>
-                </StackPanel>
-                <StackPanel HorizontalAlignment="Center">
-                    <TextBlock Text="Cash Drawer" FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Cash Received نقد وصولی " FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
                     <TextBlock Text="{Binding StatCashInDrawer, StringFormat='Rs.{0:N0}'}" FontSize="12" FontWeight="Bold" Foreground="#A5D6A7" HorizontalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel HorizontalAlignment="Center">
-                    <TextBlock Text="Online" FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
+                    <TextBlock Text="Online Payments آن لائن وصولی" FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
                     <TextBlock Text="{Binding StatOnlinePayments, StringFormat='Rs.{0:N0}'}" FontSize="12" FontWeight="Bold" Foreground="#81D4FA" HorizontalAlignment="Center"/>
+                </StackPanel>
+
+                 <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="Total Received کل وصولی" FontSize="9" Foreground="#95D5B2" HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding StatTotalReceived, StringFormat='Rs.{0:N0}'}" FontSize="12" FontWeight="Bold" Foreground="#CE93D8" HorizontalAlignment="Center"/>
                 </StackPanel>
             </UniformGrid>
         </Border>
