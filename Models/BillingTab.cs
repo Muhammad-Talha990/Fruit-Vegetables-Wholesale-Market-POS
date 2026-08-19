@@ -2,9 +2,9 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
-using FruitVegetableMarketPOS.ViewModels;
+using PMC_Wholesale_POS.ViewModels;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     public class BillingTab : BaseViewModel
     {
@@ -32,8 +32,8 @@ namespace FruitVegetableMarketPOS.Models
         /// <summary>True when this open tab already has items in the cart.</summary>
         public bool HasCartItems => CartItems.Count > 0;
 
-        private int? _customerId;
-        public int? CustomerId
+        private string? _customerId;
+        public string? CustomerId
         {
             get => _customerId;
             set => SetProperty(ref _customerId, value);
@@ -172,6 +172,12 @@ namespace FruitVegetableMarketPOS.Models
             set => SetProperty(ref _selectedHistoryOnlineMethod, value);
         }
 
-        public int? LoadedHistoryBillId { get; set; }
+        public string? LoadedHistoryBillId { get; set; }
+
+        /// <summary>When set, Place Order updates this existing same-day bill instead of creating a new one.</summary>
+        public string? EditingBillId { get; set; }
+
+        /// <summary>سابقہ بنام frozen from the bill being edited — not the live customer balance.</summary>
+        public double FrozenPreviousBalance { get; set; }
     }
 }

@@ -1,11 +1,11 @@
 using System;
 using System.Windows;
 using System.Windows.Input;
-using FruitVegetableMarketPOS.Data;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Services;
+using PMC_Wholesale_POS.Data;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Services;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     public class LoginViewModel : BaseViewModel
     {

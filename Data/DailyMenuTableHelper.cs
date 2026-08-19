@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
-using FruitVegetableMarketPOS.Helpers;
+using PMC_Wholesale_POS.Helpers;
 
-namespace FruitVegetableMarketPOS.Data
+namespace PMC_Wholesale_POS.Data
 {
     /// <summary>
     /// One SQLite table per business date for the POS daily menu.

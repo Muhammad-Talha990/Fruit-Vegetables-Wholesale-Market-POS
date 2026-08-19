@@ -1,130 +1,140 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Data.Repositories
+namespace PMC_Wholesale_POS.Data.Repositories
 {
-    /// <summary>
-    /// Data access for CreditPayments — individual payment installments against credit bills.
-    /// Also updates the parent Bill's PaidAmount / RemainingAmount / PaymentStatus atomically.
-    /// </summary>
     public class CreditPaymentRepository
     {
-        private readonly CustomerLedgerRepository _ledgerRepo = new();
-        // ────────────────────────────────────────────
-        //  RECORD a payment (atomic log)
-        // ────────────────────────────────────────────
+        private readonly CustomerRepository _customerRepo = new();
 
-        /// <summary>
-        /// Records a payment installment in the unified Payments table.
-        /// </summary>
-        public void RecordPayment(CreditPayment payment, DateTime? capturedAt = null)
+        public CreditPayment RecordPayment(CreditPayment payment)
         {
-            var at = capturedAt ?? DateTimeHelper.CaptureTransactionTime();
             using var conn = DatabaseHelper.GetConnection();
             using var txn = conn.BeginTransaction();
 
-            try
-            {
-                // 1. Get CustomerId from Bill
-                int customerId = 0;
-                string invoiceNum = "";
-                using (var cmdBill = conn.CreateCommand())
-                {
-                    cmdBill.Transaction = txn;
-                    cmdBill.CommandText = "SELECT CustomerId, BillId FROM Bills WHERE BillId = @bid;";
-                    cmdBill.Parameters.AddWithValue("@bid", payment.BillId);
-                    using var reader = cmdBill.ExecuteReader();
-                    if (reader.Read())
-                    {
-                        customerId = reader.IsDBNull(0) ? 0 : reader.GetInt32(0);
-                        invoiceNum = reader.GetInt32(1).ToString("D5");
-                    }
-                }
+            payment.PaymentId = IdGenerator.NextPaymentId(conn, txn);
+            payment.PreviousBalance = _customerRepo.GetCurrentCredit(payment.CustomerId);
+            payment.Credit = Math.Max(0, payment.PreviousBalance - payment.Received);
 
-                // 2. Record Payment
-                using var cmd = conn.CreateCommand();
+            using (var cmd = conn.CreateCommand())
+            {
                 cmd.Transaction = txn;
                 cmd.CommandText = @"
-                    INSERT INTO bill_payment (BillId, Amount, Type, PaymentMethod, CreatedAt)
-                    VALUES (@bid, @amt, 'payment', @method, @at);
-                    SELECT last_insert_rowid();";
-                
-                cmd.Parameters.AddWithValue("@bid", payment.BillId);
-                cmd.Parameters.AddWithValue("@amt", Math.Round(payment.AmountPaid, 2));
-                cmd.Parameters.AddWithValue("@method", payment.PaymentMethod ?? "Cash");
-                cmd.Parameters.AddWithValue("@at", at.ToString("yyyy-MM-dd HH:mm:ss"));
-                
-                payment.PaymentId = Convert.ToInt32(cmd.ExecuteScalar());
-
-                // 3. Record Ledger Entry
-                if (customerId > 0)
-                {
-                    _ledgerRepo.AppendPaymentEntry(
-                        customerId,
-                        payment.BillId,
-                        payment.PaymentId,
-                        payment.AmountPaid,
-                        $"Payment received (Invoice #{invoiceNum})",
-                        at,
-                        "Recovery",
-                        conn,
-                        txn);
-                }
-
-                txn.Commit();
-                AppLogger.Info($"CreditPayment recorded: BillId={payment.BillId}, Amount={payment.AmountPaid:N2}, Method={payment.PaymentMethod}");
+                    INSERT INTO Bill_Payments (p_id, c_id, PreviousBalance, Received, Credit, DateTime, PaymentMethod, Note)
+                    VALUES (@pid, @cid, @prev, @recv, @credit, @dt, @method, @note);";
+                cmd.Parameters.AddWithValue("@pid", payment.PaymentId);
+                cmd.Parameters.AddWithValue("@cid", payment.CustomerId);
+                cmd.Parameters.AddWithValue("@prev", payment.PreviousBalance);
+                cmd.Parameters.AddWithValue("@recv", payment.Received);
+                cmd.Parameters.AddWithValue("@credit", payment.Credit);
+                cmd.Parameters.AddWithValue("@dt", payment.PaidAt.ToString("yyyy-MM-dd HH:mm:ss"));
+                cmd.Parameters.AddWithValue("@method", string.IsNullOrWhiteSpace(payment.PaymentMethod) ? "Cash" : payment.PaymentMethod);
+                cmd.Parameters.AddWithValue("@note", (object?)payment.Note ?? DBNull.Value);
+                cmd.ExecuteNonQuery();
             }
-            catch (Exception ex)
-            {
-                txn.Rollback();
-                AppLogger.Error("Failed to record credit payment transaction", ex);
-                throw;
-            }
+
+            _customerRepo.UpdateLastBillId(payment.CustomerId, payment.PaymentId, payment.Credit, conn, txn);
+            txn.Commit();
+            return payment;
         }
 
-        // ────────────────────────────────────────────
-        //  READ operations
-        // ────────────────────────────────────────────
-
-        /// <summary>Returns all payment installments for a specific bill, newest first.</summary>
-        public List<CreditPayment> GetPaymentsForBill(int billId)
+        public List<CreditPayment> GetByCustomer(string customerId)
         {
-            var list = new List<CreditPayment>();
             using var conn = DatabaseHelper.GetConnection();
-            using var cmd  = conn.CreateCommand();
+            using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
-                SELECT PaymentId, BillId, Amount, CreatedAt, Type
-                FROM bill_payment
-                WHERE BillId = @bid
-                ORDER BY CreatedAt DESC;";
-            cmd.Parameters.AddWithValue("@bid", billId);
+                SELECT * FROM Bill_Payments
+                WHERE c_id = @cid
+                ORDER BY DateTime DESC;";
+            cmd.Parameters.AddWithValue("@cid", customerId);
 
+            var list = new List<CreditPayment>();
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
-            {
-                list.Add(new CreditPayment
-                {
-                    PaymentId       = reader.GetInt32(0),
-                    BillId          = reader.GetInt32(1),
-                    AmountPaid      = reader.GetDouble(2),
-                    PaidAt          = reader.GetDateTime(3),
-                    TransactionType = reader.GetString(4)
-                });
-            }
+                list.Add(MapPayment(reader));
             return list;
         }
 
-        /// <summary>Returns total amount paid across all installments for a bill.</summary>
-        public double GetTotalPaidForBill(int billId)
+        public List<CreditPayment> GetByDateRange(DateTime from, DateTime to)
         {
             using var conn = DatabaseHelper.GetConnection();
-            using var cmd  = conn.CreateCommand();
-            cmd.CommandText = "SELECT COALESCE(SUM(Amount), 0) FROM bill_payment WHERE BillId = @bid AND Type = 'payment';";
-            cmd.Parameters.AddWithValue("@bid", billId);
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+                SELECT p.*, c.c_name, c.Status AS CustomerStatus
+                FROM Bill_Payments p
+                LEFT JOIN Customers c ON p.c_id = c.c_id
+                WHERE p.DateTime >= @from AND p.DateTime < @to
+                ORDER BY p.DateTime DESC;";
+            cmd.Parameters.AddWithValue("@from", from.ToString("yyyy-MM-dd HH:mm:ss"));
+            cmd.Parameters.AddWithValue("@to", to.ToString("yyyy-MM-dd HH:mm:ss"));
+
+            var list = new List<CreditPayment>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                list.Add(MapPayment(reader));
+            return list;
+        }
+
+        private static CreditPayment MapPayment(SqliteDataReader reader)
+        {
+            var methodOrd = HasColumn(reader, "PaymentMethod") ? reader.GetOrdinal("PaymentMethod") : -1;
+            var noteOrd = HasColumn(reader, "Note") ? reader.GetOrdinal("Note") : -1;
+            var nameOrd = HasColumn(reader, "c_name") ? reader.GetOrdinal("c_name") : -1;
+            var statusOrd = HasColumn(reader, "CustomerStatus") ? reader.GetOrdinal("CustomerStatus") : -1;
+            var payment = new CreditPayment
+            {
+                PaymentId = reader.GetString(reader.GetOrdinal("p_id")),
+                CustomerId = reader.GetString(reader.GetOrdinal("c_id")),
+                PreviousBalance = reader.GetDouble(reader.GetOrdinal("PreviousBalance")),
+                Received = reader.GetDouble(reader.GetOrdinal("Received")),
+                Credit = reader.GetDouble(reader.GetOrdinal("Credit")),
+                PaidAt = DateTime.Parse(reader.GetString(reader.GetOrdinal("DateTime"))),
+                PaymentMethod = methodOrd >= 0 && !reader.IsDBNull(methodOrd) ? reader.GetString(methodOrd) : "Cash",
+                Note = noteOrd >= 0 && !reader.IsDBNull(noteOrd) ? reader.GetString(noteOrd) : null
+            };
+            if (nameOrd >= 0 && !reader.IsDBNull(nameOrd))
+                payment.CustomerName = reader.GetString(nameOrd);
+            if (statusOrd >= 0 && !reader.IsDBNull(statusOrd))
+                payment.CustomerStatus = reader.GetString(statusOrd);
+            return payment;
+        }
+
+        public double GetReceivedBetween(DateTime from, DateTime to)
+        {
+            return GetReceivedBetween(from, to, onlineOnly: null);
+        }
+
+        /// <summary>Sum of Received in date range; cash-only or online-only when filtered.</summary>
+        public double GetReceivedBetween(DateTime from, DateTime to, bool? onlineOnly)
+        {
+            using var conn = DatabaseHelper.GetConnection();
+            using var cmd = conn.CreateCommand();
+            var methodFilter = onlineOnly switch
+            {
+                true => "LOWER(TRIM(COALESCE(PaymentMethod, 'Cash'))) != 'cash'",
+                false => "LOWER(TRIM(COALESCE(PaymentMethod, 'Cash'))) = 'cash'",
+                _ => "1=1"
+            };
+            cmd.CommandText = $@"
+                SELECT COALESCE(SUM(Received), 0) FROM Bill_Payments
+                WHERE DateTime >= @from AND DateTime < @to
+                  AND {methodFilter};";
+            cmd.Parameters.AddWithValue("@from", from.ToString("yyyy-MM-dd HH:mm:ss"));
+            cmd.Parameters.AddWithValue("@to", to.ToString("yyyy-MM-dd HH:mm:ss"));
             return Convert.ToDouble(cmd.ExecuteScalar());
+        }
+
+        private static bool HasColumn(SqliteDataReader reader, string name)
+        {
+            for (int i = 0; i < reader.FieldCount; i++)
+            {
+                if (string.Equals(reader.GetName(i), name, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
     }
 }

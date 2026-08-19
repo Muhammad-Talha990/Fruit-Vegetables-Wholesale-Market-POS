@@ -3,11 +3,11 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
-using FruitVegetableMarketPOS.Services;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
+using PMC_Wholesale_POS.Services;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     /// <summary>
     /// ViewModel for the Customer Management screen.
@@ -130,10 +130,10 @@ namespace FruitVegetableMarketPOS.ViewModels
             set => SetProperty(ref _dialogTitle, value);
         }
 
-        private int _editingCustomerId;
+        private string _editingCustomerId = string.Empty;
 
         /// <summary>True while the Add Customer dialog is open (opening balance fields apply).</summary>
-        public bool IsAddMode => _editingCustomerId == 0;
+        public bool IsAddMode => string.IsNullOrEmpty(_editingCustomerId);
 
         private bool _hasPreviousDues;
         public bool HasPreviousDues
@@ -184,7 +184,7 @@ namespace FruitVegetableMarketPOS.ViewModels
         public ICommand ReactivateCommand { get; }
 
         /// <summary>Raised when the user wants to view a customer's ledger.</summary>
-        public event Action<int>? ViewLedgerRequested;
+        public event Action<string>? ViewLedgerRequested;
 
         public ICommand ViewLedgerCommand { get; }
 
@@ -226,7 +226,7 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             try
             {
-                var list = _customerService.GetAllCustomers(activeOnly: !ShowInactive);
+                var list = _customerService.GetAllCustomers(includeInactive: ShowInactive);
                 AllCustomers.Clear();
                 foreach (var c in list)
                     AllCustomers.Add(c);
@@ -270,7 +270,7 @@ namespace FruitVegetableMarketPOS.ViewModels
 
         private void OpenAddDialog()
         {
-            _editingCustomerId = 0;
+            _editingCustomerId = string.Empty;
             EditFullName = string.Empty;
             EditPhone    = string.Empty;
             EditPhone2   = string.Empty;
@@ -357,7 +357,7 @@ namespace FruitVegetableMarketPOS.ViewModels
                     Address3       = string.IsNullOrWhiteSpace(EditAddress3) ? null : EditAddress3.Trim()
                 };
 
-                if (_editingCustomerId == 0)
+                if (string.IsNullOrEmpty(_editingCustomerId))
                 {
                     double openingAmount = 0;
                     if (HasPreviousDues)

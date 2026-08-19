@@ -1,64 +1,48 @@
 using System;
-using System.Collections.Generic;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
-    /// <summary>
-    /// Represents a customer in the system.
-    /// Maps to the "Customers" table in the normalized 3NF schema.
-    /// </summary>
     public class Customer
     {
-        public int CustomerId { get; set; }
+        public string CustomerId { get; set; } = string.Empty;
+        public string CId { get => CustomerId; set => CustomerId = value; }
 
-        /// <summary>Full name of the customer.</summary>
-        public string FullName { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string FullName { get => Name; set => Name = value; }
 
-        /// <summary>Backward-compat alias — maps to FullName.</summary>
-        public string Name { get => FullName; set => FullName = value; }
+        public string? Phone1 { get; set; }
+        public string Phone { get => Phone1 ?? string.Empty; set => Phone1 = value; }
+        public string PrimaryPhone { get => Phone1 ?? string.Empty; set => Phone1 = value; }
 
-        /// <summary>Main phone number.</summary>
-        public string Phone { get; set; } = string.Empty;
+        public string? Phone2 { get; set; }
+        public string? SecondaryPhone { get => Phone2; set => Phone2 = value; }
 
-        /// <summary>Backward-compat alias — maps to Phone.</summary>
-        public string PrimaryPhone { get => Phone; set => Phone = value; }
-
-        /// <summary>Deprecated: mapped to null for now or consolidation.</summary>
-        public string? SecondaryPhone { get; set; }
-
-        /// <summary>Full address.</summary>
-        public string? Address { get; set; }
-
-        /// <summary>Deprecated: use Address.</summary>
+        public string? Address1 { get; set; }
+        public string? Address { get => Address1; set => Address1 = value; }
         public string? Address2 { get; set; }
-        /// <summary>Deprecated: use Address.</summary>
         public string? Address3 { get; set; }
 
-        /// <summary>False = soft-deleted. Only active customers appear in billing search.</summary>
+        public string? LastBillId { get; set; }
         public bool IsActive { get; set; } = true;
-
         public DateTime CreatedAt { get; set; } = DateTime.Now;
 
-        // ── Calculated Properties ──
+        /// <summary>Paid when no pending dues; Credit when Last_Bill_id still has a balance.</summary>
+        public string Status { get; set; } = "Paid";
+        public bool IsCredit =>
+            string.Equals(Status, "Credit", StringComparison.OrdinalIgnoreCase) || PendingCredit > 0.01;
+
         public int BillCount { get; set; }
-        public string BillCountDisplay => BillCount == 1 ? "1 bill" : $"{BillCount} bills";
         public double TotalAmount { get; set; }
         public DateTime? LastVisitDate { get; set; }
-        
-        /// <summary>Dynamic serial number for UI display.</summary>
         public int SerialNumber { get; set; }
-
-        /// <summary>
-        /// Total outstanding credit (sum of RemainingAmount on unpaid bills).
-        /// Populated by queries — not stored in DB.
-        /// </summary>
         public double PendingCredit { get; set; }
 
-        /// <summary>Display helper for status badge.</summary>
-        public string StatusLabel => IsActive ? "Active" : "Inactive";
+        public string StatusLabel =>
+            !IsActive ? "Inactive" : (IsCredit ? "Credit" : "Paid");
+        public string PendingCreditDisplay => PendingCredit > 0.01 ? $"Rs. {PendingCredit:N0}" : "—";
+        public string BillCountDisplay => BillCount == 1 ? "1 bill" : $"{BillCount} bills";
 
-        /// <summary>Display helper — pending credit formatted.</summary>
-        public string PendingCreditDisplay =>
-            PendingCredit > 0 ? $"Rs. {PendingCredit:N0}" : "—";
+        public static string StatusFromCredit(double remainingCredit) =>
+            remainingCredit > 0.01 ? "Credit" : "Paid";
     }
 }

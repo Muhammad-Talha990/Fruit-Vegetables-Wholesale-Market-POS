@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
 
-namespace FruitVegetableMarketPOS.Converters
+namespace PMC_Wholesale_POS.Converters
 {
     public class BoolToVisibilityConverter : IValueConverter
     {

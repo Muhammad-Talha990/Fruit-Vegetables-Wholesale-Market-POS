@@ -5,14 +5,14 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
-using FruitVegetableMarketPOS.Data;
-using FruitVegetableMarketPOS.Data.Repositories;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Services;
-using FruitVegetableMarketPOS.ViewModels;
-using FruitVegetableMarketPOS.Views;
+using PMC_Wholesale_POS.Data;
+using PMC_Wholesale_POS.Data.Repositories;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Services;
+using PMC_Wholesale_POS.ViewModels;
+using PMC_Wholesale_POS.Views;
 
-namespace FruitVegetableMarketPOS;
+namespace PMC_Wholesale_POS;
 
 /// <summary>
 /// Application entry point.
@@ -37,6 +37,7 @@ public partial class App : Application
         {
             // 1. Initialize database (Static setup)
             DatabaseInitializer.Initialize();
+            ProductImageLinker.SyncBundledImagesToLocalCatalog();
 
             // 2. Setup Dependency Injection
             ConfigureServices();
@@ -46,6 +47,7 @@ public partial class App : Application
             cache.LoadAllData();
 
             AppLogger.Info("Application started. Database and Safe Cache initialized with DI.");
+            AppLogger.Info(DatabaseHelper.GetDatabaseDiagnostics());
 
             // If started with CLI args for printing, perform headless print and exit
             var args = e.Args ?? Array.Empty<string>();
@@ -58,7 +60,8 @@ public partial class App : Application
                     {
                         if (args[i].Equals("--print-invoice", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
                         {
-                            if (int.TryParse(args[i + 1], out int bid))
+                            var bid = args[i + 1];
+                            if (!string.IsNullOrWhiteSpace(bid))
                             {
                                 string? pdfPath = null;
                                 // Look for --pdf
@@ -98,7 +101,10 @@ public partial class App : Application
         catch (Exception ex)
         {
             AppLogger.Error("Application startup failed", ex);
-            MessageBox.Show($"Failed to start application:\n{ex.Message}",
+            var detail = ex.Message;
+            if (ex.InnerException != null)
+                detail += "\n" + ex.InnerException.Message;
+            MessageBox.Show($"Failed to start application:\n{detail}",
                 "Startup Error", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown();
         }
@@ -110,31 +116,28 @@ public partial class App : Application
 
         // --- Data Layer (Repositories) ---
         services.AddSingleton<ItemRepository>();
-        services.AddSingleton<ItemTypeRepository>();
+        services.AddSingleton<ItemTypeService>();
+        services.AddSingleton<CategoryService>();
         services.AddSingleton<CategoryRepository>();
-        services.AddSingleton<DailyItemSelectionRepository>();
-        services.AddSingleton<DailyClosingRepository>();
         services.AddSingleton<UserRepository>();
         services.AddSingleton<BillRepository>();
         services.AddSingleton<BillReturnRepository>();
         services.AddSingleton<CustomerRepository>();
         services.AddSingleton<CreditPaymentRepository>();
         services.AddSingleton<AccountRepository>();
+        services.AddSingleton<DailyItemSelectionRepository>();
 
         // --- Service Layer ---
-        services.AddSingleton<DataCacheService>(); // Cache must be singleton for consistency
+        services.AddSingleton<DataCacheService>();
         services.AddSingleton<AuthService>();
         services.AddSingleton<ItemService>();
-        services.AddSingleton<ItemTypeService>();
-        services.AddSingleton<CategoryService>();
-        services.AddSingleton<DailyItemSelectionService>();
-        services.AddSingleton<DailyClosingService>();
         services.AddSingleton<BillService>();
         services.AddSingleton<CustomerService>();
         services.AddSingleton<CreditService>();
         services.AddSingleton<AccountService>();
         services.AddSingleton<PrintService>();
         services.AddSingleton<ReportService>();
+        services.AddSingleton<DailyItemSelectionService>();
         services.AddSingleton<IReturnService, ReturnService>();
 
         services.AddSingleton<IImageStorageService, ImageStorageService>();
@@ -146,8 +149,8 @@ public partial class App : Application
         services.AddSingleton<ProductsViewModel>();
         services.AddSingleton<BillingViewModel>();
         services.AddSingleton<ReportsViewModel>();
-        services.AddSingleton<ReturnViewModel>();
         services.AddSingleton<CustomerManagementViewModel>();
+        services.AddSingleton<AccountsViewModel>();
         services.AddSingleton<CustomerLedgerViewModel>();
 
         _serviceProvider = services.BuildServiceProvider();

@@ -3,230 +3,130 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
-using FruitVegetableMarketPOS.Data;
-using FruitVegetableMarketPOS.Data.Repositories;
-using FruitVegetableMarketPOS.Exceptions;
-using FruitVegetableMarketPOS.Models;
-using Microsoft.Data.Sqlite;
-using FruitVegetableMarketPOS.Helpers;
+using PMC_Wholesale_POS.Data;
+using PMC_Wholesale_POS.Data.Repositories;
+using PMC_Wholesale_POS.Exceptions;
+using PMC_Wholesale_POS.Models;
+using PMC_Wholesale_POS.Helpers;
 
-namespace FruitVegetableMarketPOS.Services
+namespace PMC_Wholesale_POS.Services
 {
     public class ReturnService : IReturnService
     {
         private readonly BillRepository _billRepo;
         private readonly BillReturnRepository _returnRepo;
-        private readonly CreditPaymentRepository _creditRepo;
-        private readonly CustomerLedgerRepository _ledgerRepo = new();
 
-        public ReturnService(
-            BillRepository billRepo, 
-            BillReturnRepository returnRepo, 
-            CreditPaymentRepository creditRepo)
+        public ReturnService(BillRepository billRepo, BillReturnRepository returnRepo, CreditPaymentRepository creditRepo)
         {
             _billRepo = billRepo;
             _returnRepo = returnRepo;
-            _creditRepo = creditRepo;
         }
 
-        public async Task<Bill?> GetBillForReturn(int billId)
+        public async Task<Bill?> GetBillForReturn(string billId) =>
+            await Task.Run(() => _billRepo.GetById(billId));
+
+        public int GetTotalReturnedQuantity(string originalBillId, string productId)
         {
-            return await Task.Run(() => _billRepo.GetById(billId));
+            if (!int.TryParse(productId, out var billItemId)) return 0;
+            return (int)_returnRepo.GetTotalReturnedQuantity(originalBillId, billItemId);
         }
 
-        public int GetTotalReturnedQuantity(int originalBillId, string productId)
-        {
-            int itemId = int.TryParse(productId, out var id) ? id : 0;
-            return _returnRepo.GetTotalReturnedQuantity(originalBillId, itemId);
-        }
-
-        public async Task<bool> ValidateReturnQuantity(int originalBillId, string productId, int requestedQuantity)
+        public async Task<bool> ValidateReturnQuantity(string originalBillId, string productId, int requestedQuantity)
         {
             return await Task.Run(() =>
             {
-                var originalBill = _billRepo.GetById(originalBillId);
-                if (originalBill == null) return false;
-
-                var origItem = originalBill.Items.FirstOrDefault(i => i.ItemId == productId);
+                var bill = _billRepo.GetById(originalBillId);
+                if (bill == null) return false;
+                var origItem = bill.Items.FirstOrDefault(i => i.BillItemId.ToString() == productId || i.ItemName == productId);
                 if (origItem == null) return false;
-
-                int alreadyReturned = GetTotalReturnedQuantity(originalBillId, productId);
-                return (alreadyReturned + requestedQuantity) <= origItem.Quantity;
+                var already = _returnRepo.GetTotalReturnedQuantity(originalBillId, origItem.BillItemId);
+                return already + requestedQuantity <= origItem.Quantity;
             });
         }
 
-        public async Task<(Bill Original, List<Bill> Returns)> GetBillWithReturnHistory(int billId)
+        public async Task<(Bill Original, List<Bill> Returns)> GetBillWithReturnHistory(string billId)
         {
             return await Task.Run(() =>
             {
                 var original = _billRepo.GetById(billId);
-                if (original == null) throw new BusinessException($"Bill #{billId} not found.");
-
-                var returns = _billRepo.GetReturnsByParentId(billId);
-                return (original, returns);
+                if (original == null) throw new BusinessException($"Bill {billId} not found.");
+                return (original, new List<Bill>());
             });
         }
 
-        public async Task<Bill> CreateReturn(int originalBillId, int? userId, List<BillDescription> items)
+        public async Task<Bill> CreateReturn(string originalBillId, int? userId, List<BillDescription> items)
         {
-             if (items == null || !items.Any())
+            if (items == null || !items.Any())
                 throw new BusinessException("No items selected for return.");
 
             return await Task.Run(() =>
             {
-                var originalBill = _billRepo.GetById(originalBillId);
-                if (originalBill == null)
-                    throw new BusinessException($"Original bill #{originalBillId} not found.");
-
-                if (originalBill.IsOpeningBalance)
-                    throw new BusinessException(
-                        "Opening balance / previous dues bills cannot be returned. Use Pay Dues to clear the balance.");
+                var originalBill = _billRepo.GetById(originalBillId)
+                    ?? throw new BusinessException($"Original bill {originalBillId} not found.");
 
                 using var conn = DatabaseHelper.GetConnection();
                 using var txn = conn.BeginTransaction();
-
-                // Capture transaction time ONCE for all timestamp fields in this operation
-                DateTime txnTime = DateTimeHelper.CaptureTransactionTime();
+                var txnTime = DateTimeHelper.CaptureTransactionTime();
 
                 try
                 {
                     double totalReturnValue = 0;
-                    var processedItems = new List<(int BillItemId, int Qty, double Price)>();
+                    var processedItems = new List<(int BillItemId, double Qty, double Price)>();
 
                     foreach (var returnItem in items)
                     {
-                        var origItem = originalBill.Items.FirstOrDefault(i => i.ItemId == returnItem.ItemId);
+                        var origItem = originalBill.Items.FirstOrDefault(i =>
+                            i.BillItemId.ToString() == returnItem.ItemId || i.ItemName == returnItem.ItemName);
                         if (origItem == null)
-                            throw new BusinessException($"Item {returnItem.ItemId} was not part of original bill #{originalBillId}.");
+                            throw new BusinessException($"Item not found on bill {originalBillId}.");
 
-                        int alreadyReturned = _returnRepo.GetTotalReturnedQuantity(originalBillId, origItem.ItemInternalId);
-                        int remaining = (int)origItem.Quantity - alreadyReturned;
-                        
+                        var alreadyReturned = _returnRepo.GetTotalReturnedQuantity(originalBillId, origItem.BillItemId);
+                        var remaining = origItem.Quantity - alreadyReturned;
                         if (returnItem.Quantity > remaining)
-                            throw new BusinessException($"Return quantity exceeds original sold quantity for {origItem.ItemDescription}. (Requested: {returnItem.Quantity}, Available: {remaining})");
+                            throw new BusinessException($"Return quantity exceeds available quantity for {origItem.ItemName}.");
 
                         if (returnItem.Quantity <= 0) continue;
-
-                        processedItems.Add((origItem.BillItemId, (int)returnItem.Quantity, origItem.UnitPrice));
-                        totalReturnValue += (returnItem.Quantity * origItem.UnitPrice);
+                        processedItems.Add((origItem.BillItemId, returnItem.Quantity, origItem.Price));
+                        totalReturnValue += returnItem.Quantity * origItem.Price;
                     }
 
                     if (!processedItems.Any())
                         throw new BusinessException("No valid items to return.");
 
-                    // ── Validation: ReturnAmount must NOT exceed TotalAmount ──
-                    if (totalReturnValue > originalBill.GrandTotal + 0.01)
-                        throw new BusinessException($"Return amount (Rs. {totalReturnValue:N2}) exceeds bill total (Rs. {originalBill.GrandTotal:N2}).");
-
-                    double remainingAmount = originalBill.RemainingAmount;
-                    double creditToReduce = Math.Min(remainingAmount, totalReturnValue);
-                    double cashRefund = Math.Round(totalReturnValue - creditToReduce, 2);
-                    creditToReduce = Math.Round(creditToReduce, 2);
-
-                    // 1. Create Return Header
-                    int returnId = _returnRepo.InsertReturnHeader(originalBillId, cashRefund, conn, txn);
-
-                    // 2. Create return line items (no stock adjustment — market POS does not track inventory)
+                    int returnId = _returnRepo.InsertReturnHeader(originalBillId, totalReturnValue, conn, txn);
                     foreach (var item in processedItems)
-                    {
                         _returnRepo.InsertReturnItem(returnId, item.BillItemId, item.Qty, item.Price, conn, txn);
-                    }
-
-                    // 3. If return is larger than pending receivable, refund only the surplus in cash.
-                    double cashToRefund = Math.Max(0, Math.Round(totalReturnValue - remainingAmount, 2));
-
-                    if (cashToRefund > 0)
-                    {
-                        InsertPaymentEntry(conn, txn, originalBillId, cashToRefund, "refund", txnTime);
-                    }
-
-                    // 4. Record Ledger Entry (Return clears liability)
-                    if (originalBill.CustomerId.HasValue)
-                    {
-                        _ledgerRepo.AppendReturnEntry(
-                            originalBill.CustomerId.Value,
-                            originalBillId,
-                            returnId,
-                            totalReturnValue,
-                            $"Items Returned (Ref: Inv #{originalBill.InvoiceNumber})",
-                            txnTime,
-                            conn,
-                            txn);
-                    }
 
                     txn.Commit();
 
-                    // Return a virtual Bill object representing the 'Return Transaction' for the UI
-                    var returnBill = new Bill
+                    return new Bill
                     {
-                        BillId = returnId,
-                        Type = "Return",
-                        ParentBillId = originalBillId,
-                        CashReceived = cashRefund,
-                        RemainingDueAfterThisReturn = creditToReduce,
-                        CreatedAt = txnTime,
+                        BillId = returnId.ToString(),
                         CustomerId = originalBill.CustomerId,
                         Customer = originalBill.Customer,
-                        BillingAddress = originalBill.BillingAddress,
-                        Status = creditToReduce > 0 && cashRefund > 0 ? "Mixed"
-                               : creditToReduce > 0 ? "CreditOnly"
-                               : "CashOnly",
-                        Items = new ObservableCollection<BillDescription>(processedItems.Select(pi =>
-                        {
-                            var origItem = originalBill.Items.First(i => i.BillItemId == pi.BillItemId);
-                            return new BillDescription
-                            {
-                                ItemId = origItem.ItemId,
-                                ItemDescription = origItem.ItemDescription,
-                                Quantity = pi.Qty,
-                                UnitPrice = pi.Price,
-                                TotalPrice = pi.Qty * pi.Price
-                            };
-                        }))
+                        BillDateTime = txnTime,
+                        SubTotal = totalReturnValue,
+                        Items = new ObservableCollection<BillDescription>(items)
                     };
-                    return returnBill;
                 }
                 catch (Exception ex)
                 {
-                    AppLogger.Error("Return processing failed", ex);
-                    try { if (txn.Connection != null) txn.Rollback(); } catch { }
+                    try { txn.Rollback(); } catch { }
                     if (ex is BusinessException) throw;
                     throw new BusinessException($"Return failed: {ex.Message}", ex);
                 }
             });
         }
 
-        /// <summary>
-        /// Inserts a single payment entry within a transaction.
-        /// </summary>
-        private void InsertPaymentEntry(SqliteConnection conn, SqliteTransaction txn, int billId, double amount, string type, DateTime txnTime)
+        public int GetRemainingReturnableQuantity(string billId, string productId, int originalQuantity)
         {
-            using var cmd = conn.CreateCommand();
-            cmd.Transaction = txn;
-            cmd.CommandText = @"
-                INSERT INTO bill_payment (BillId, Amount, Type, CreatedAt)
-                VALUES (@bid, @amt, @type, @at);";
-            cmd.Parameters.AddWithValue("@bid",  billId);
-            cmd.Parameters.AddWithValue("@amt",  Math.Round(amount, 2));
-            cmd.Parameters.AddWithValue("@type", type);
-            cmd.Parameters.AddWithValue("@at",   txnTime.ToDbString());  // single-capture timestamp
-            cmd.ExecuteNonQuery();
+            return originalQuantity - GetTotalReturnedQuantity(billId, productId);
         }
 
-        public int GetRemainingReturnableQuantity(int billId, string productId, int originalQuantity)
-        {
-            int alreadyReturned = GetTotalReturnedQuantity(billId, productId);
-            return originalQuantity - alreadyReturned;
-        }
+        public async Task<List<BillReturn>> GetReturnHistory(string billId) =>
+            await Task.Run(() => _returnRepo.GetByOriginalBillId(billId));
 
-        public async Task<List<BillReturn>> GetReturnHistory(int billId)
-        {
-            return await Task.Run(() => _returnRepo.GetByOriginalBillId(billId));
-        }
-
-        public async Task<Bill> ProcessReturn(int originalBillId, int? userId, List<BillDescription> itemsToReturn)
-        {
-            return await CreateReturn(originalBillId, userId, itemsToReturn);
-        }
+        public async Task<Bill> ProcessReturn(string originalBillId, int? userId, List<BillDescription> itemsToReturn) =>
+            await CreateReturn(originalBillId, userId, itemsToReturn);
     }
 }

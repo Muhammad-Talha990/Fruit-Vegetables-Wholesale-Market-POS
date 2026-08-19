@@ -1,6 +1,6 @@
 using System.Windows.Media;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     /// <summary>
     /// A single data point for chart rendering (bar chart, line chart, etc.)

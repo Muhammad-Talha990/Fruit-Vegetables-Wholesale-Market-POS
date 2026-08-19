@@ -1,6 +1,6 @@
 using System.Windows.Controls;
 
-namespace FruitVegetableMarketPOS.Views
+namespace PMC_Wholesale_POS.Views
 {
     public partial class SidebarNavPanel : UserControl
     {

@@ -1,6 +1,6 @@
-# Contributing to FruitVegetableMarketPOS
+# Contributing to PMC_Wholesale_POS
 
-First off, thank you for considering contributing to FruitVegetableMarketPOS! It's people like you that make this tool better for everyone.
+First off, thank you for considering contributing to PMC_Wholesale_POS! It's people like you that make this tool better for everyone.
 
 ## Where do I go from here?
 
@@ -8,7 +8,7 @@ If you've noticed a bug or have a feature request, make one! It's generally best
 
 ## Fork & create a branch
 
-If this is something you think you can fix, then fork FruitVegetableMarketPOS and create a branch with a descriptive name.
+If this is something you think you can fix, then fork PMC_Wholesale_POS and create a branch with a descriptive name.
 
 A good branch name would be (where issue #325 is the ticket you're working on):
 
@@ -22,10 +22,10 @@ At this point, you're ready to make your changes! Feel free to ask for help; eve
 
 ## Make a Pull Request
 
-At this point, you should switch back to your master branch and make sure it's up to date with FruitVegetableMarketPOS's master branch:
+At this point, you should switch back to your master branch and make sure it's up to date with PMC_Wholesale_POS's master branch:
 
 ```sh
-git remote add upstream https://github.com/Muhammad-Talha990/Fruit-Vegetables-Market-POS.git
+git remote add upstream https://github.com/Muhammad-Talha990/Fruit-Vegetables-Wholesale-Market-POS.git
 git checkout master
 git pull upstream master
 ```

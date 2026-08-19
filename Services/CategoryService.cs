@@ -1,11 +1,15 @@
+using System;
 using System.Collections.Generic;
-using FruitVegetableMarketPOS.Data.Repositories;
-using FruitVegetableMarketPOS.Models;
+using System.Linq;
+using PMC_Wholesale_POS.Data.Repositories;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Services
+namespace PMC_Wholesale_POS.Services
 {
     public class CategoryService
     {
+        private static readonly string[] StaticCategoryNames = { "Fruits", "Vegetables" };
+
         private readonly CategoryRepository _repo;
 
         public CategoryService(CategoryRepository repo)
@@ -13,19 +17,16 @@ namespace FruitVegetableMarketPOS.Services
             _repo = repo;
         }
 
-        public List<Category> GetAllActive() => _repo.GetAllActive();
+        public List<Category> GetAll() => GetAllActive();
 
-        public List<Category> GetAll() => _repo.GetAll();
-
-        public Category? GetById(int categoryId) => _repo.GetById(categoryId);
-
-        public int Add(Category category)
+        /// <summary>Only Fruits and Vegetables — fixed catalog categories.</summary>
+        public List<Category> GetAllActive()
         {
-            if (string.IsNullOrWhiteSpace(category.Name))
-                throw new System.ArgumentException("Category name is required.");
-            return _repo.Add(category);
+            return _repo.GetAllActive()
+                .Where(c => StaticCategoryNames.Contains(c.Name, StringComparer.OrdinalIgnoreCase))
+                .OrderBy(c => c.DisplayOrder)
+                .ThenBy(c => c.Name)
+                .ToList();
         }
-
-        public void Update(Category category) => _repo.Update(category);
     }
 }

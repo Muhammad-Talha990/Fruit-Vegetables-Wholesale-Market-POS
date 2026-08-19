@@ -42,6 +42,7 @@
 
     <!-- Global Font -->
     <FontFamily x:Key="AppFont">Segoe UI, Nirmala UI</FontFamily>
+    <FontFamily x:Key="UrduFont">Segoe UI, Nirmala UI</FontFamily>
 
     <!-- ─────────── Card ─────────── -->
     <Style x:Key="CardBorder" TargetType="Border">

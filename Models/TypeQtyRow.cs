@@ -3,24 +3,67 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
-    /// <summary>One price row in the add-to-cart dialog with its own quantity (starts at 0).</summary>
+    /// <summary>One price/qty line when adding an item to the cart.</summary>
     public class TypeQtyRow : INotifyPropertyChanged
     {
-        public ItemType Type { get; init; } = new();
-
-        /// <summary>English / Urdu item name shown in the quantity picker (not the type label).</summary>
         public string ItemDisplayName { get; init; } = string.Empty;
 
-        public string TypeName => Type.TypeName;
-        public double Price => Type.Price;
-        public string PriceDisplay => $"Rs.{Price:N0}";
-        public string? Note => Type.Note;
-        public bool HasNote => !string.IsNullOrWhiteSpace(Note);
-
+        private double _price;
+        private string _priceText = string.Empty;
         private double _quantity;
-        private string _quantityText = "0";
+        private string _quantityText = string.Empty;
+
+        public double Price
+        {
+            get => _price;
+            set
+            {
+                var v = value < 0 ? 0 : Math.Round(value, 2);
+                if (Math.Abs(_price - v) < 0.0001) return;
+                _price = v;
+                _priceText = v == 0 ? string.Empty : v.ToString("0.##", CultureInfo.CurrentCulture);
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(PriceText));
+                OnPropertyChanged(nameof(LineTotal));
+                OnPropertyChanged(nameof(LineTotalDisplay));
+            }
+        }
+
+        public string PriceText
+        {
+            get => _priceText;
+            set
+            {
+                var raw = value ?? string.Empty;
+                if (_priceText == raw) return;
+                _priceText = raw;
+                OnPropertyChanged();
+
+                var trimmed = raw.Trim();
+                if (string.IsNullOrEmpty(trimmed))
+                {
+                    _price = 0;
+                    OnPropertyChanged(nameof(Price));
+                    OnPropertyChanged(nameof(LineTotal));
+                    OnPropertyChanged(nameof(LineTotalDisplay));
+                    return;
+                }
+
+                if (TryParse(trimmed, out var n) && n >= 0)
+                {
+                    n = Math.Round(n, 2);
+                    if (Math.Abs(_price - n) >= 0.0001)
+                    {
+                        _price = n;
+                        OnPropertyChanged(nameof(Price));
+                        OnPropertyChanged(nameof(LineTotal));
+                        OnPropertyChanged(nameof(LineTotalDisplay));
+                    }
+                }
+            }
+        }
 
         public double Quantity
         {
@@ -28,22 +71,13 @@ namespace FruitVegetableMarketPOS.Models
             set
             {
                 var v = value < 0 ? 0 : Math.Round(value, 3);
-                if (Math.Abs(_quantity - v) < 0.0001)
-                {
-                    // Keep text in sync after +/- even if value unchanged after clamp
-                    var formatted = FormatQty(v);
-                    if (_quantityText != formatted)
-                    {
-                        _quantityText = formatted;
-                        OnPropertyChanged(nameof(QuantityText));
-                    }
-                    return;
-                }
-
+                if (Math.Abs(_quantity - v) < 0.0001) return;
                 _quantity = v;
-                _quantityText = FormatQty(v);
+                _quantityText = v == 0 ? string.Empty : v.ToString("0.###", CultureInfo.CurrentCulture);
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(QuantityText));
+                OnPropertyChanged(nameof(LineTotal));
+                OnPropertyChanged(nameof(LineTotalDisplay));
             }
         }
 
@@ -62,26 +96,29 @@ namespace FruitVegetableMarketPOS.Models
                 {
                     _quantity = 0;
                     OnPropertyChanged(nameof(Quantity));
+                    OnPropertyChanged(nameof(LineTotal));
+                    OnPropertyChanged(nameof(LineTotalDisplay));
                     return;
                 }
 
-                if (TryParseQty(trimmed, out var n))
+                if (TryParse(trimmed, out var n) && n >= 0)
                 {
-                    if (n < 0) n = 0;
                     n = Math.Round(n, 3);
                     if (Math.Abs(_quantity - n) >= 0.0001)
                     {
                         _quantity = n;
                         OnPropertyChanged(nameof(Quantity));
+                        OnPropertyChanged(nameof(LineTotal));
+                        OnPropertyChanged(nameof(LineTotalDisplay));
                     }
                 }
             }
         }
 
-        private static string FormatQty(double value) =>
-            value.ToString("0.###", CultureInfo.CurrentCulture);
+        public double LineTotal => Math.Round(Price * Quantity, 2);
+        public string LineTotalDisplay => $"Rs.{LineTotal:N0}";
 
-        private static bool TryParseQty(string raw, out double n)
+        private static bool TryParse(string raw, out double n)
         {
             if (double.TryParse(raw, NumberStyles.Float, CultureInfo.CurrentCulture, out n))
                 return true;

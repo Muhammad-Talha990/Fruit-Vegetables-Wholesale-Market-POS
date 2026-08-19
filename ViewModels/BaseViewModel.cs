@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     [SupportedOSPlatform("windows")]
     public class BaseViewModel : INotifyPropertyChanged, IDisposable

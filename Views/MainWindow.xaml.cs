@@ -1,8 +1,8 @@
 using System.Windows;
 using System.Windows.Input;
-using FruitVegetableMarketPOS.ViewModels;
+using PMC_Wholesale_POS.ViewModels;
 
-namespace FruitVegetableMarketPOS.Views
+namespace PMC_Wholesale_POS.Views
 {
     public partial class MainWindow : Window
     {

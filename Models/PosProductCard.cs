@@ -6,8 +6,9 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using PMC_Wholesale_POS.Helpers;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     /// <summary>
     /// Display model for a product card on the fruit/veg POS grid.
@@ -61,7 +62,6 @@ namespace FruitVegetableMarketPOS.Models
             ? "Deactivate for today · آج غیر فعال"
             : "Activate again · دوبارہ فعال";
 
-        /// <summary>User-facing item code (#1, #2…) for Add Today / scan.</summary>
         public string PosCode =>
             !string.IsNullOrWhiteSpace(Barcode) ? Barcode.Trim() : ItemId.ToString();
 
@@ -80,6 +80,25 @@ namespace FruitVegetableMarketPOS.Models
                 if (n.Contains("pomegranate")) return "pomegranate";
                 if (n.Contains("strawberry")) return "strawberry";
                 if (n.Contains("sweet potato")) return "sweetpotato";
+                if (n.Contains("sweet lime") || n.Contains("mosambi") || n.Contains("musambi")) return "sweetlime";
+                if (n.Contains("green mango") || n.Contains("kairi")) return "greenmango";
+                if (n.Contains("red cabbage")) return "redcabbage";
+                if (n.Contains("cluster bean") || n.Contains("guar")) return "clusterbeans";
+                if (n.Contains("ridge gourd") || n.Contains("tori") && n.Contains("ridge")) return "ridgegourd";
+                if (n.Contains("taro")) return "taroroot";
+                if (n.Contains("grapefruit") || n.Contains("chakotra")) return "grapefruit";
+                if (n.Contains("avocado")) return "avocado";
+                if (n.Contains("mulberry") || n.Contains("shahtoot")) return "mulberry";
+                if (n.Contains("sapodilla") || n.Contains("chikoo") || n.Contains("chickoo")) return "sapodilla";
+                if (n.Contains("mustard")) return "mustardgreen";
+                if (n.Contains("water chestnut") || n.Contains("singhara")) return "waterchestnut";
+                if (n.Contains("black currant")) return "blackcurrant";
+                if (n.Contains("persimmon")) return "persimmon";
+                if (n.Contains("orchid") || n.Contains("kachnar")) return "orchidtree";
+                if (n.Contains("moringa") || n.Contains("drumstick")) return "moringa";
+                if (n.Contains("sugarcane") || n.Contains("ganna")) return "sugarcane";
+                if (n.Contains("loquat")) return "loquat";
+                if (n.Contains("tamarind") || n.Contains("imli")) return "tamarind";
                 if (n.Contains("spring onion")) return "springonion";
                 if (n.Contains("long bottle gourd")) return "longbottlegourd";
                 if (n.Contains("bottle gourd") || n.Contains("lauki")) return "bottlegourd";
@@ -95,6 +114,7 @@ namespace FruitVegetableMarketPOS.Models
                 if (n.Contains("cucumber") || n.Contains("cocumber")) return "cucumber";
                 if (n.Contains("zucchini") || n.Contains("zuchinni") || n.Contains("tori") || n.Contains("توری")) return "zucchini";
                 if (n.Contains("capsicum") || n.Contains("pepper") || n.Contains("shimla")) return "pepper";
+                if (n.Contains("green chili") || n.Contains("green chilli") || n.Contains("hari mirch")) return "greenchili";
                 if (n.Contains("chili") || n.Contains("chilli") || n.Contains("chillie")) return "chili";
                 if (n.Contains("coconut")) return "coconut";
                 if (n.Contains("papaya")) return "papaya";
@@ -111,7 +131,8 @@ namespace FruitVegetableMarketPOS.Models
                 if (n.Contains("apricot") || n.Contains("appricot")) return "apricot";
                 if (n.Contains("plum") && !n.Contains("java")) return "plum";
                 if (n.Contains("date")) return "dates";
-                if (n.Contains("lemon") || n.Contains("lime")) return "lemon";
+                if (n.Contains("lime") && !n.Contains("lemon")) return "lime";
+                if (n.Contains("lemon")) return "lemon";
                 if (n.Contains("apple")) return "apple";
                 if (n.Contains("tomato")) return "tomato";
                 if (n.Contains("potato") && !n.Contains("sweet")) return "potato";
@@ -134,18 +155,37 @@ namespace FruitVegetableMarketPOS.Models
             }
         }
 
-        /// <summary>True when a real photo file is available (custom or Assets/Products).</summary>
-        public bool HasPhoto => ResolvePhotoPath() != null;
+        /// <summary>True when a product photo bitmap could be loaded.</summary>
+        public bool HasPhoto => PhotoSource != null;
 
-        /// <summary>WPF-ready bitmap from custom or bundled Assets/Products image.</summary>
+        private ImageSource? _photoSource;
+        private bool _photoLoaded;
+
+        /// <summary>WPF-ready bitmap from the item's ImagePath / Assets/Products file.</summary>
         public ImageSource? PhotoSource
         {
             get
             {
-                var path = ResolvePhotoPath();
-                if (path == null) return null;
-                return GetOrLoadBitmap(path);
+                if (!_photoLoaded)
+                    LoadPhoto();
+                return _photoSource;
             }
+        }
+
+        public void ReloadPhoto()
+        {
+            _photoLoaded = false;
+            _photoSource = null;
+            LoadPhoto();
+            OnPropertyChanged(nameof(PhotoSource));
+            OnPropertyChanged(nameof(HasPhoto));
+        }
+
+        private void LoadPhoto()
+        {
+            _photoLoaded = true;
+            var path = ResolvePhotoPath();
+            _photoSource = path == null ? null : GetOrLoadBitmap(path);
         }
 
         private static readonly Dictionary<string, ImageSource> _bitmapCache = new(StringComparer.OrdinalIgnoreCase);
@@ -153,6 +193,9 @@ namespace FruitVegetableMarketPOS.Models
 
         private static ImageSource? GetOrLoadBitmap(string path)
         {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return null;
+
             lock (_bitmapCacheLock)
             {
                 if (_bitmapCache.TryGetValue(path, out var cached))
@@ -161,22 +204,28 @@ namespace FruitVegetableMarketPOS.Models
 
             try
             {
+                // StreamSource + IgnoreImageCache throws ArgumentNullException ("key")
+                // because WPF has no URI to use as the image-cache key.
+                var bytes = File.ReadAllBytes(path);
                 var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-                bmp.UriSource = new Uri(path, UriKind.Absolute);
-                bmp.DecodePixelWidth = 200;
-                bmp.EndInit();
-                bmp.Freeze();
+                using (var ms = new MemoryStream(bytes))
+                {
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = ms;
+                    bmp.DecodePixelWidth = 200;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                }
 
                 lock (_bitmapCacheLock)
                     _bitmapCache[path] = bmp;
 
                 return bmp;
             }
-            catch
+            catch (Exception ex)
             {
+                AppLogger.Warning($"Failed to load product image '{path}'.", ex);
                 return null;
             }
         }
@@ -210,7 +259,29 @@ namespace FruitVegetableMarketPOS.Models
             ["spinach"] = new[] { "spinach" },
             ["mint"] = new[] { "mint" },
             ["okra"] = new[] { "ladyfinger", "okra" },
+            ["chili"] = new[] { "chillie", "chilli", "chili" },
+            ["greenchili"] = new[] { "chillie", "chilli", "chili" },
             ["cabbage"] = new[] { "cabbage" },
+            ["redcabbage"] = new[] { "redcabbage", "cabbage" },
+            ["greenmango"] = new[] { "greenmango", "mango" },
+            ["sweetlime"] = new[] { "sweetlime", "lime" },
+            ["lime"] = new[] { "lime", "lemon" },
+            ["avocado"] = new[] { "avocado" },
+            ["grapefruit"] = new[] { "grapefruit" },
+            ["mulberry"] = new[] { "mulberry" },
+            ["sapodilla"] = new[] { "sapodilla" },
+            ["clusterbeans"] = new[] { "clusterbeans" },
+            ["ridgegourd"] = new[] { "ridgegourd" },
+            ["taroroot"] = new[] { "taroroot" },
+            ["mustardgreen"] = new[] { "mustardgreen" },
+            ["waterchestnut"] = new[] { "waterchestnut" },
+            ["blackcurrant"] = new[] { "blackcurrant" },
+            ["persimmon"] = new[] { "persimmon" },
+            ["orchidtree"] = new[] { "orchidtree" },
+            ["moringa"] = new[] { "moringa" },
+            ["sugarcane"] = new[] { "sugarcane" },
+            ["loquat"] = new[] { "loquat" },
+            ["tamarind"] = new[] { "tamarind" },
             ["radish"] = new[] { "radish" },
             ["turnip"] = new[] { "turnip" },
             ["beetroot"] = new[] { "beetroot", "beet" },
@@ -252,8 +323,8 @@ namespace FruitVegetableMarketPOS.Models
 
         private string? ResolvePhotoPath()
         {
-            if (!string.IsNullOrWhiteSpace(ImagePath) && File.Exists(ImagePath))
-                return ImagePath;
+            var linked = ProductImageLinker.ResolveExistingPath(ImagePath);
+            if (linked != null) return linked;
 
             var index = GetPhotoIndex();
             if (index.Count == 0) return null;
@@ -315,7 +386,7 @@ namespace FruitVegetableMarketPOS.Models
                 if (_photoIndex != null) return _photoIndex;
 
                 var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var folder in GetProductImageFolders())
+                foreach (var folder in ProductImageLinker.GetProductImageFolders())
                 {
                     try
                     {
@@ -341,19 +412,6 @@ namespace FruitVegetableMarketPOS.Models
 
                 _photoIndex = index;
                 return _photoIndex;
-            }
-        }
-
-        /// <summary>Output dir first, then walk up for project Assets during local runs.</summary>
-        private static IEnumerable<string> GetProductImageFolders()
-        {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var dir = new DirectoryInfo(AppContext.BaseDirectory);
-            for (var i = 0; i < 8 && dir != null; i++, dir = dir.Parent)
-            {
-                var folder = Path.Combine(dir.FullName, "Assets", "Products");
-                if (seen.Add(folder) && Directory.Exists(folder))
-                    yield return folder;
             }
         }
 

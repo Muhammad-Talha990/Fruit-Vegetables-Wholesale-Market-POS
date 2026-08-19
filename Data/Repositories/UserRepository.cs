@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Data.Repositories
+namespace PMC_Wholesale_POS.Data.Repositories
 {
     /// <summary>
     /// Data access for the Users table.

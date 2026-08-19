@@ -1,8 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Views.Controls
+namespace PMC_Wholesale_POS.Views.Controls
 {
     /// <summary>
     /// A reusable receipt-style bill view that mirrors the thermal print format exactly.

@@ -2,7 +2,7 @@ using System;
 using System.Globalization;
 using System.Windows.Data;
 
-namespace FruitVegetableMarketPOS.Converters
+namespace PMC_Wholesale_POS.Converters
 {
     public class PercentToWidthConverter : IMultiValueConverter
     {

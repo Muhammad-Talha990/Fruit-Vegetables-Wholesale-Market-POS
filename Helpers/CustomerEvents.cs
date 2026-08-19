@@ -1,6 +1,6 @@
 using System;
 
-namespace FruitVegetableMarketPOS.Helpers
+namespace PMC_Wholesale_POS.Helpers
 {
     /// <summary>
     /// Pub/sub so Billing / Customers refresh pending-credit instantly after ledger payments.

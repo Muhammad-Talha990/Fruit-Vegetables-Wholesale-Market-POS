@@ -3,7 +3,7 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.5.2.0
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FruitVegetableMarketPOS", "FruitVegetableMarketPOS.csproj", "{1FB36DC9-CB98-38A2-D84C-F726B3047A73}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PMC_Wholesale_POS", "PMC_Wholesale_POS.csproj", "{1FB36DC9-CB98-38A2-D84C-F726B3047A73}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

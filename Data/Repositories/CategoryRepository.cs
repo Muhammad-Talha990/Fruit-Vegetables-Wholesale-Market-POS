@@ -1,107 +1,52 @@
-using System;
 using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Data.Repositories
+namespace PMC_Wholesale_POS.Data.Repositories
 {
     public class CategoryRepository
     {
         public List<Category> GetAllActive()
         {
-            var categories = new List<Category>();
             using var conn = DatabaseHelper.GetConnection();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
-                SELECT * FROM Categories
+                SELECT CategoryId, Name, NameUrdu, DisplayOrder, IsActive
+                FROM Categories
                 WHERE IsActive = 1
                 ORDER BY DisplayOrder, Name;";
-
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-                categories.Add(MapCategory(reader));
-
-            return categories;
+            return ReadList(cmd);
         }
 
-        public List<Category> GetAll()
-        {
-            var categories = new List<Category>();
-            using var conn = DatabaseHelper.GetConnection();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT * FROM Categories ORDER BY DisplayOrder, Name;";
-
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-                categories.Add(MapCategory(reader));
-
-            return categories;
-        }
-
-        public Category? GetById(int categoryId)
-        {
-            using var conn = DatabaseHelper.GetConnection();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT * FROM Categories WHERE CategoryId = @id;";
-            cmd.Parameters.AddWithValue("@id", categoryId);
-
-            using var reader = cmd.ExecuteReader();
-            return reader.Read() ? MapCategory(reader) : null;
-        }
-
-        public int Add(Category category)
+        public int Add(string name, string? nameUrdu = null)
         {
             using var conn = DatabaseHelper.GetConnection();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
-                INSERT INTO Categories (Name, NameUrdu, IconPath, DisplayOrder, IsActive)
-                VALUES (@name, @nameUrdu, @icon, @order, @active);
+                INSERT INTO Categories (Name, NameUrdu, DisplayOrder, IsActive)
+                VALUES (@name, @urdu, 99, 1);
                 SELECT last_insert_rowid();";
-            cmd.Parameters.AddWithValue("@name", category.Name);
-            cmd.Parameters.AddWithValue("@nameUrdu", string.IsNullOrWhiteSpace(category.NameUrdu) ? DBNull.Value : category.NameUrdu);
-            cmd.Parameters.AddWithValue("@icon", (object?)category.IconPath ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@order", category.DisplayOrder);
-            cmd.Parameters.AddWithValue("@active", category.IsActive ? 1 : 0);
-
-            category.CategoryId = Convert.ToInt32(cmd.ExecuteScalar());
-            return category.CategoryId;
+            cmd.Parameters.AddWithValue("@name", name.Trim());
+            cmd.Parameters.AddWithValue("@urdu", (object?)nameUrdu ?? System.DBNull.Value);
+            return System.Convert.ToInt32(cmd.ExecuteScalar());
         }
 
-        public void Update(Category category)
+        private static List<Category> ReadList(SqliteCommand cmd)
         {
-            using var conn = DatabaseHelper.GetConnection();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"
-                UPDATE Categories SET
-                    Name         = @name,
-                    NameUrdu     = @nameUrdu,
-                    IconPath     = @icon,
-                    DisplayOrder = @order,
-                    IsActive     = @active
-                WHERE CategoryId = @id;";
-            cmd.Parameters.AddWithValue("@id", category.CategoryId);
-            cmd.Parameters.AddWithValue("@name", category.Name);
-            cmd.Parameters.AddWithValue("@nameUrdu", string.IsNullOrWhiteSpace(category.NameUrdu) ? DBNull.Value : category.NameUrdu);
-            cmd.Parameters.AddWithValue("@icon", (object?)category.IconPath ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@order", category.DisplayOrder);
-            cmd.Parameters.AddWithValue("@active", category.IsActive ? 1 : 0);
-            cmd.ExecuteNonQuery();
-        }
-
-        private static Category MapCategory(SqliteDataReader reader)
-        {
-            var iconOrd = reader.GetOrdinal("IconPath");
-            var nameUrduOrd = reader.GetOrdinal("NameUrdu");
-            return new Category
+            var list = new List<Category>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
             {
-                CategoryId   = reader.GetInt32(reader.GetOrdinal("CategoryId")),
-                Name         = reader.GetString(reader.GetOrdinal("Name")),
-                NameUrdu     = reader.IsDBNull(nameUrduOrd) ? null : reader.GetString(nameUrduOrd),
-                IconPath     = reader.IsDBNull(iconOrd) ? null : reader.GetString(iconOrd),
-                DisplayOrder = reader.GetInt32(reader.GetOrdinal("DisplayOrder")),
-                IsActive     = reader.GetInt32(reader.GetOrdinal("IsActive")) != 0
-            };
+                list.Add(new Category
+                {
+                    CategoryId = reader.GetInt32(0),
+                    Name = reader.GetString(1),
+                    NameUrdu = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    DisplayOrder = reader.IsDBNull(3) ? 0 : reader.GetInt32(3),
+                    IsActive = reader.GetInt32(4) == 1
+                });
+            }
+            return list;
         }
     }
 }

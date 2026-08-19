@@ -4,7 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace FruitVegetableMarketPOS.Helpers
+namespace PMC_Wholesale_POS.Helpers
 {
     public static class FocusHelper
     {

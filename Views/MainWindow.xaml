@@ -1,12 +1,14 @@
-<Window x:Class="FruitVegetableMarketPOS.Views.MainWindow"
+<Window x:Class="PMC_Wholesale_POS.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="clr-namespace:FruitVegetableMarketPOS.Views"
-        xmlns:vm="clr-namespace:FruitVegetableMarketPOS.ViewModels"
+        xmlns:local="clr-namespace:PMC_Wholesale_POS.Views"
+        xmlns:vm="clr-namespace:PMC_Wholesale_POS.ViewModels"
         Title="PMC — Pak Madinah Commission Agents" Height="780" Width="1280"
         WindowStartupLocation="CenterScreen" WindowState="Maximized"
         Icon="/Assets/logo.png"
-        Background="{DynamicResource BgBrush}" FontFamily="{DynamicResource AppFont}">
+        Background="{DynamicResource BgBrush}" FontFamily="{DynamicResource AppFont}"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType">
 
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:DashboardViewModel}">
@@ -21,14 +23,14 @@
         <DataTemplate DataType="{x:Type vm:ReportsViewModel}">
             <local:ReportsView/>
         </DataTemplate>
-        <DataTemplate DataType="{x:Type vm:ReturnViewModel}">
-            <local:ReturnView/>
-        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:CustomerManagementViewModel}">
             <local:CustomerManagementView/>
         </DataTemplate>
         <DataTemplate DataType="{x:Type vm:CustomerLedgerViewModel}">
             <local:CustomerLedgerView/>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:AccountsViewModel}">
+            <local:AccountsView/>
         </DataTemplate>
     </Window.Resources>
 
@@ -53,9 +55,10 @@
                     </Grid>
                     <TextBlock Text="PMC" FontSize="20" FontWeight="Bold" Foreground="White"
                                HorizontalAlignment="Center" FontFamily="{DynamicResource AppFont}"/>
-                    <TextBlock Text="پاک مدینہ کمیشن ایجنٹس" FontSize="11" FontWeight="SemiBold" Foreground="#BBF7D0"
+                    <TextBlock Text="پاک مدینہ کمیشن ایجنٹس" FontSize="13" FontWeight="Bold" Foreground="#BBF7D0"
                                HorizontalAlignment="Center" Margin="0,2,0,0" TextWrapping="Wrap"
-                               TextAlignment="Center" FlowDirection="RightToLeft" FontFamily="{DynamicResource AppFont}"/>
+                               TextAlignment="Center" FontFamily="{DynamicResource UrduFont}"
+                               TextOptions.TextFormattingMode="Display"/>
                     <TextBlock Text="Pak Madinah Commission Agents" FontSize="9" Foreground="#86EFAC" FontWeight="SemiBold"
                                HorizontalAlignment="Center" Margin="0,2,0,0" TextWrapping="Wrap"
                                TextAlignment="Center" FontFamily="{DynamicResource AppFont}"/>
@@ -130,9 +133,10 @@
                     </Grid>
                     <TextBlock Text="PMC" FontSize="20" FontWeight="Bold" Foreground="White"
                                HorizontalAlignment="Center" FontFamily="{DynamicResource AppFont}"/>
-                    <TextBlock Text="پاک مدینہ کمیشن ایجنٹس" FontSize="11" FontWeight="SemiBold" Foreground="#BBF7D0"
+                    <TextBlock Text="پاک مدینہ کمیشن ایجنٹس" FontSize="13" FontWeight="Bold" Foreground="#BBF7D0"
                                HorizontalAlignment="Center" Margin="0,2,0,0" TextWrapping="Wrap"
-                               TextAlignment="Center" FlowDirection="RightToLeft" FontFamily="{DynamicResource AppFont}"/>
+                               TextAlignment="Center" FontFamily="{DynamicResource UrduFont}"
+                               TextOptions.TextFormattingMode="Display"/>
                     <TextBlock Text="Pak Madinah Commission Agents" FontSize="9" Foreground="#86EFAC" FontWeight="SemiBold"
                                HorizontalAlignment="Center" Margin="0,2,0,0" TextWrapping="Wrap"
                                TextAlignment="Center" FontFamily="{DynamicResource AppFont}"/>

@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace FruitVegetableMarketPOS.Helpers
+namespace PMC_Wholesale_POS.Helpers
 {
     /// <summary>
     /// Sends raw bytes to a Windows printer (ESC/POS thermal).

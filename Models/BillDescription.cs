@@ -1,159 +1,66 @@
-using System;
 using System.ComponentModel;
-using System.Linq;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
-    /// <summary>
-    /// Represents a single line item on a bill.
-    /// Maps to the "BillItems" table in the normalized 3NF schema.
-    /// </summary>
     public class BillDescription : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler? PropertyChanged;
 
-        /// <summary>Database Internal ID (Primary Key).</summary>
         public int BillItemId { get; set; }
-
-        /// <summary>Backward-compat alias.</summary>
         public int Id { get => BillItemId; set => BillItemId = value; }
+        public string BillId { get; set; } = string.Empty;
 
-        /// <summary>Foreign key to Bills table.</summary>
-        public int BillId { get; set; }
+        private string _itemName = string.Empty;
+        public string ItemName
+        {
+            get => _itemName;
+            set { _itemName = value; OnChanged(nameof(ItemName), nameof(ItemDescription), nameof(DisplayName)); }
+        }
 
-        /// <summary>Internal Database ID of the Item.</summary>
-        public int ItemInternalId { get; set; }
+        public string ItemDescription { get => ItemName; set => ItemName = value; }
 
-        /// <summary>Product ID as string (= ItemInternalId.ToString()).</summary>
-        public string ItemId { get; set; } = string.Empty;
+        private double _price;
+        public double Price
+        {
+            get => _price;
+            set { _price = value; OnChanged(nameof(Price), nameof(UnitPrice)); TotalPrice = _quantity * _price; }
+        }
 
-        /// <summary>Product barcode (may be null for items without barcode).</summary>
-        public string? Barcode { get; set; }
+        public double UnitPrice { get => Price; set => Price = value; }
 
         private double _quantity;
-        /// <summary>Quantity of this item sold.</summary>
         public double Quantity
         {
             get => _quantity;
-            set
-            {
-                if (_quantity != value)
-                {
-                    _quantity = value;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Quantity)));
-                    TotalPrice = _quantity * UnitPrice - DiscountAmount;
-                }
-            }
-        }
-
-        /// <summary>Unit price at time of sale (frozen for history).</summary>
-        public double UnitPrice { get; set; }
-
-        private double _discountAmount;
-        /// <summary>Flat discount applied to this specific line item.</summary>
-        public double DiscountAmount
-        {
-            get => _discountAmount;
-            set
-            {
-                if (_discountAmount != value)
-                {
-                    _discountAmount = value;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DiscountAmount)));
-                    TotalPrice = Quantity * UnitPrice - _discountAmount;
-                }
-            }
+            set { _quantity = value; OnChanged(nameof(Quantity)); TotalPrice = _quantity * _price; }
         }
 
         private double _totalPrice;
-        /// <summary>Line total: (Quantity × UnitPrice) - DiscountAmount.</summary>
         public double TotalPrice
         {
             get => _totalPrice;
-            set
-            {
-                if (_totalPrice != value)
-                {
-                    _totalPrice = value;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TotalPrice)));
-                }
-            }
+            set { _totalPrice = value; OnChanged(nameof(TotalPrice)); }
         }
 
-        /// <summary>Item description, populated by JOIN or lookup.</summary>
-        public string ItemDescription { get; set; } = string.Empty;
-
-        /// <summary>Urdu product name for bilingual receipts (optional; looked up if missing).</summary>
+        public double DiscountAmount { get; set; }
+        public int ItemInternalId { get; set; }
+        public string ItemId { get; set; } = string.Empty;
+        public string? Barcode { get; set; }
         public string? NameUrdu { get; set; }
-
-        /// <summary>Snapshot of item name frozen at sale time (BillItems.ItemName).</summary>
-        public string ItemName { get; set; } = string.Empty;
-
-        /// <summary>Selected ItemType ID frozen at sale time.</summary>
         public int? TypeId { get; set; }
-
-        /// <summary>Selected type name frozen at sale time.</summary>
         public string? TypeName { get; set; }
-
-        /// <summary>Unit of measure frozen at sale time.</summary>
         public string Unit { get; set; } = "KG";
 
-        /// <summary>Display name for receipts/UI — English / Urdu only (no type).</summary>
-        public string DisplayName
-        {
-            get
-            {
-                var name = !string.IsNullOrWhiteSpace(ItemName) ? ItemName.Trim() : (ItemDescription ?? string.Empty).Trim();
-
-                // Strip any legacy " - Type N…" suffix from frozen item name
-                var dashType = name.IndexOf(" - Type ", System.StringComparison.OrdinalIgnoreCase);
-                if (dashType > 0)
-                    name = name.Substring(0, dashType).Trim();
-
-                if (name.Contains(" / ", System.StringComparison.Ordinal))
-                    return name;
-
-                return string.IsNullOrWhiteSpace(NameUrdu)
-                    ? name
-                    : $"{name} / {NameUrdu.Trim()}";
-            }
-        }
-
-        /// <summary>English line for bilingual receipts — item name only (no type).</summary>
-        public string ReceiptEnglishName
-        {
-            get
-            {
-                var name = !string.IsNullOrWhiteSpace(ItemName) ? ItemName.Trim() : (ItemDescription ?? "").Trim();
-                var slash = name.IndexOf(" / ", System.StringComparison.Ordinal);
-                if (slash > 0) name = name.Substring(0, slash).Trim();
-                var dashType = name.IndexOf(" - Type ", System.StringComparison.OrdinalIgnoreCase);
-                if (dashType > 0) name = name.Substring(0, dashType).Trim();
-                return name;
-            }
-        }
-
-        /// <summary>Urdu line for bilingual receipts — item name only (no type).</summary>
-        public string? ReceiptUrduName
-        {
-            get
-            {
-                var nameUr = NameUrdu?.Trim();
-                if (string.IsNullOrWhiteSpace(nameUr))
-                {
-                    var raw = !string.IsNullOrWhiteSpace(ItemName) ? ItemName : ItemDescription;
-                    var slash = raw?.IndexOf(" / ", System.StringComparison.Ordinal) ?? -1;
-                    if (slash > 0)
-                        nameUr = raw!.Substring(slash + 3).Trim();
-                }
-                return string.IsNullOrWhiteSpace(nameUr) ? null : nameUr;
-            }
-        }
-
-        /// <summary>Quantity with unit (legacy / reports where unit is useful).</summary>
+        public string DisplayName => ItemName;
+        public string ReceiptEnglishName => ItemName;
+        public string? ReceiptUrduName => NameUrdu;
         public string QuantityDisplay => $"{Quantity:0.###} {Unit}".Trim();
+        public string ReceiptQuantityDisplay => Quantity.ToString("0.###");
 
-        /// <summary>Quantity number only — matches printed receipt (no unit suffix).</summary>
-        public string ReceiptQuantityDisplay => Math.Abs(Quantity).ToString("0.###");
+        private void OnChanged(params string[] names)
+        {
+            foreach (var n in names)
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
+        }
     }
 }

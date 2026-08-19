@@ -1,165 +1,190 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
-    /// <summary>
-    /// Represents a completed sale/bill transaction.
-    /// Maps to the "Bills" table in the normalized 3NF schema.
-    /// Totals and remaining amounts are calculated from joined tables.
-    /// </summary>
     public class Bill
     {
-        /// <summary>Database Internal ID (Primary Key).</summary>
-        public int BillId { get; set; }
+        public string BillId { get; set; } = string.Empty;
+        public string InvoiceNumber => BillId;
+        public string InvoiceDisplay => BillId;
 
-        /// <summary>Formatted invoice number (e.g., 00001).</summary>
-        public string InvoiceNumber => BillId.ToString("D5");
-
-        /// <summary>Invoice label for ledger/UI (marks opening-balance migration bills).</summary>
-        public string InvoiceDisplay => IsOpeningBalance ? $"{InvoiceNumber} (OB)" : InvoiceNumber;
-
-        /// <summary>
-        /// True when this bill records migrated previous dues (not a real POS sale).
-        /// Excluded from sales totals; included in pending credit / Pay Dues.
-        /// </summary>
-        public bool IsOpeningBalance { get; set; }
-
-        /// <summary>Optional note for opening-balance creation (not persisted as its own column).</summary>
-        public string? OpeningBalanceNote { get; set; }
-
-        /// <summary>Date/time when the bill was created.</summary>
-        public DateTime CreatedAt { get; set; } = DateTime.Now;
-
-        /// <summary>Compatibility shim for old code.</summary>
-        public DateTime BillDateTime { get => CreatedAt; set => CreatedAt = value; }
-        public DateTime SaleDate => CreatedAt;
-
-        /// <summary>Foreign Key to Customers table.</summary>
-        public int? CustomerId { get; set; }
+        public string? CustomerId { get; set; }
         public Customer? Customer { get; set; }
 
-        /// <summary>Foreign Key to Users table.</summary>
+        /// <summary>Name for lists/receipts. Walk-in only when no registered customer is on the bill.</summary>
+        public string CustomerDisplayName
+        {
+            get
+            {
+                var name = Customer?.FullName?.Trim();
+                if (!string.IsNullOrWhiteSpace(name) &&
+                    !name.Equals("Walk-in Customer", StringComparison.OrdinalIgnoreCase))
+                    return name;
+                return "Walk-in";
+            }
+        }
+
         public int? UserId { get; set; }
         public User? User { get; set; }
 
-        /// <summary>Status of the bill ('Completed', 'Cancelled').</summary>
-        public string Status { get; set; } = "Completed";
+        public DateTime BillDateTime { get; set; } = DateTime.Now;
+        public DateTime CreatedAt { get => BillDateTime; set => BillDateTime = value; }
+        public DateTime SaleDate => BillDateTime;
 
-        /// <summary>Type of the transaction ('Sale', 'Return').</summary>
-        public string Type { get; set; } = "Sale";
-
-        /// <summary>Links a return to its original sale bill.</summary>
-        public int? ParentBillId { get; set; }
-
-        /// <summary>Compatibility shim for old code.</summary>
-        public int? ReferenceBillId => ParentBillId;
-
-        /// <summary>Helper property for UI.</summary>
-        public bool IsReturn => Type == "Return";
-
-        /// <summary>Grandparent reference for complex return logic (optional).</summary>
-        public Bill? ParentBill { get; set; }
-
-        /// <summary>Related return history for the original bill (optional).</summary>
-        public ObservableCollection<Bill> ReturnHistory { get; set; } = new();
-
-        /// <summary>Flat tax amount applied to this bill.</summary>
-        public double TaxAmount { get; set; }
-
-        /// <summary>Flat discount amount applied to this bill.</summary>
-        public double DiscountAmount { get; set; }
-
-        // ── Calculated Properties (Populated via Repositories) ──
-
-        /// <summary>Sum of (Quantity * UnitPrice) for all line items.</summary>
+        public double TotalAmount { get; set; }
+        public double PreviousBalance { get; set; }
         public double SubTotal { get; set; }
+        public double Received { get; set; }
+        public double Credit { get; set; }
 
-        /// <summary>Final total: SubTotal + TaxAmount - DiscountAmount.</summary>
-        public double GrandTotal => SubTotal + TaxAmount - DiscountAmount;
+        public double GrandTotal => Math.Max(0, SubTotal - DiscountAmount + TaxAmount);
+        public double NetTotal => GrandTotal;
 
-        /// <summary>Net value after returns: GrandTotal - ReturnedAmount.</summary>
-        public double NetTotal => GrandTotal - ReturnedAmount;
+        /// <summary>سابقہ بنام — previous pending credit.</summary>
+        public double SabqaBanam => PreviousBalance;
+        /// <summary>تازہ بنام — this bill total (after discount/tax).</summary>
+        public double TazaBanam => GrandTotal;
+        /// <summary>کل بنام — سابقہ + تازہ.</summary>
+        public double CombinedBanam => SabqaBanam + TazaBanam;
+        /// <summary>کل بنام for this row (سابقہ + تازہ).</summary>
+        public double RowTotalBanam => TotalAmount > 0.01 ? TotalAmount : CombinedBanam;
 
-        /// <summary>Total value of items returned (from BillReturns table).</summary>
+        /// <summary>Cash handed by customer (may exceed کل بنام).</summary>
+        public double CashTendered { get; set; }
+
+        /// <summary>وصولی applied to this bill — excludes change returned on overpayment.</summary>
+        public double AppliedReceived => Math.Round(Math.Min(Received, RowTotalBanam), 2);
+
+        /// <summary>وصولی — exact amount entered at billing (not capped to کل بنام).</summary>
+        public double Wasuli => CashTendered > 0.01 ? CashTendered : Received;
+
+        /// <summary>
+        /// Fill واپسی from stored tender/change, or infer it when وصولی exceeds کل بنام
+        /// (covers reprints of older bills).
+        /// </summary>
+        public void NormalizeCashReturn()
+        {
+            if (CashTendered < 0.01 && ChangeGiven > 0.01)
+                CashTendered = Math.Round(Received + ChangeGiven, 2);
+            else if (CashTendered < 0.01 && Received > CombinedBanam + 0.01)
+                CashTendered = Received;
+
+            var computed = Math.Max(0, Math.Round(Wasuli - CombinedBanam, 2));
+            if (ChangeGiven < 0.01 && computed > 0.01)
+                ChangeGiven = computed;
+        }
+
+        /// <summary>بقیہ رقم — remaining after وصولی.</summary>
+        public double BaqayaRaqam =>
+            IsPaymentReceipt ? Math.Max(0, Credit) : Math.Max(0, CombinedBanam - AppliedReceived);
+
+        /// <summary>Remaining credit (same as بقیہ رقم).</summary>
+        public double QulBanam => Credit;
+        public double RemainingAmount => Credit;
+        public double InitialPayment { get => Received; set => Received = value; }
+        public double PaidAmount { get => Received; set => Received = value; }
+        public double CashReceived { get => CashTendered > 0 ? CashTendered : Received; set => CashTendered = value; }
+        public double ChangeGiven { get; set; }
+
+        /// <summary>واپسی — cash returned when وصولی exceeds کل بنام.</summary>
+        public double CashReturnAmount
+        {
+            get
+            {
+                if (ChangeGiven > 0.01)
+                    return Math.Round(ChangeGiven, 2);
+                return Math.Max(0, Math.Round(Wasuli - CombinedBanam, 2));
+            }
+        }
+
+        public bool HasCashReturn => CashReturnAmount > 0.01;
+
+        public string PaymentDisplayText
+        {
+            get
+            {
+                var method = PaymentMethod ?? "Cash";
+                if (method.Equals("Online", StringComparison.OrdinalIgnoreCase))
+                {
+                    var detail = Account?.DisplayName ?? Account?.AccountTitle ?? OnlinePaymentMethod;
+                    return string.IsNullOrWhiteSpace(detail) ? "Online" : $"Online ({detail})";
+                }
+                return "Cash";
+            }
+        }
+
+        /// <summary>Address shown on preview/print: bill address, else customer address.</summary>
+        public string? ReceiptAddress
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(BillingAddress))
+                    return BillingAddress.Trim();
+                var addr = Customer?.Address?.Trim();
+                return string.IsNullOrWhiteSpace(addr) ? null : addr;
+            }
+        }
+
+        /// <summary>Set when building a preview so cashier matches the printed bill.</summary>
+        public string? CashierDisplayName { get; set; }
+
+        public string ReceiptCashierName
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(CashierDisplayName))
+                    return CashierDisplayName.Trim();
+                if (!string.IsNullOrWhiteSpace(User?.FullName))
+                    return User.FullName.Trim();
+                return "Cashier";
+            }
+        }
+
+        public void ApplyReceiptMeta(string? cashierName)
+        {
+            if (string.IsNullOrWhiteSpace(BillingAddress) && !string.IsNullOrWhiteSpace(Customer?.Address))
+                BillingAddress = Customer.Address;
+            if (!string.IsNullOrWhiteSpace(cashierName))
+                CashierDisplayName = cashierName.Trim();
+        }
+
+        public double TaxAmount { get; set; }
+        public double DiscountAmount { get; set; }
         public double ReturnedAmount { get; set; }
 
-        /// <summary>Total net paid against this bill (initial + installments - refunds).</summary>
-        public double PaidAmount { get; set; }
+        public string Status { get; set; } = "Completed";
+        public string Type { get; set; } = "Sale";
+        public string PaymentMethod { get; set; } = "Cash";
+        public string? OnlinePaymentMethod { get; set; }
+        public int? AccountId { get; set; }
+        public Account? Account { get; set; }
+        public string? BillingAddress { get; set; }
 
-        /// <summary>Outstanding balance after returns and actual payments.</summary>
-        public double RemainingAmount => Math.Max(0, Math.Round(NetTotal - PaidAmount, 2));
-
-        /// <summary>Overpaid amount after returns and payments (customer credit / refund due).</summary>
-        public double CreditDueAmount => Math.Max(0, Math.Round(PaidAmount - NetTotal, 2));
-
-        /// <summary>Navigation property for line items.</summary>
-        public ObservableCollection<BillDescription> Items { get; set; } = new();
-
-        /// <summary>Returns calculated based on this bill.</summary>
-        public ObservableCollection<BillDescription> ReturnedItems { get; set; } = new();
-
-        // ── UI Helpers ──
+        public bool IsOpeningBalance { get; set; }
+        public string? OpeningBalanceNote { get; set; }
+        public bool IsReturn => Type == "Return";
+        public bool IsPaymentReceipt =>
+            string.Equals(Type, "Payment", StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrEmpty(BillId) && BillId.StartsWith("P", StringComparison.OrdinalIgnoreCase));
+        public bool IsSaleReceipt => !IsReturn && !IsPaymentReceipt;
+        public string? ParentBillId { get; set; }
+        public string? ReferenceBillId => ParentBillId;
+        public Bill? ParentBill { get; set; }
+        public double RemainingDueAfterThisReturn { get; set; }
 
         public bool IsPrinted { get; set; }
         public DateTime? PrintedAt { get; set; }
         public bool IsPendingPrint => !IsPrinted && Status != "Cancelled";
 
-        /// <summary>Strict 2-state status as per user requirements.</summary>
-        public string PaymentStatus => RemainingAmount <= 0.01 ? "Paid" : "PartialPaid";
+        public string PaymentStatus => Credit <= 0.01 ? "Paid" : "PartialPaid";
+        public string PaymentStatusColor => PaymentStatus == "Paid" ? "#22C55E" : "#F59E0B";
+        public bool HasPendingCredit => Credit > 0.01;
 
-        public string PaymentStatusColor => PaymentStatus switch
-        {
-            "Paid"        => "#22C55E",
-            "PartialPaid" => "#F59E0B",
-            _             => "#94A3B8"
-        };
-
-        public bool HasPendingCredit => RemainingAmount > 0 && Status != "Cancelled";
-
-        /// <summary>Calculated summary for UI display of returns.</summary>
-        public double RemainingDueAfterThisReturn { get; set; }
-
-        // ── Storage/Transient Properties (For Receipt & Legacy Support) ──
-        
-        /// <summary>Amount of cash physically tendered by the customer.</summary>
-        public double CashReceived { get; set; }
-
-        /// <summary>Change returned to the customer.</summary>
-        public double ChangeGiven { get; set; }
-
-        /// <summary>Amount paid at the time of bill creation (stored in Bills.InitialPayment).</summary>
-        public double InitialPayment { get; set; }
-
-        /// <summary>Optional billing address for the customer.</summary>
-        public string? BillingAddress { get; set; }
-
-        /// <summary>Payment method used for this bill (Cash, Online).</summary>
-        public string PaymentMethod { get; set; } = "Cash";
-
-        /// <summary>
-        /// For online payments: the specific channel used (Easypaisa, JazzCash, Bank Transfer).
-        /// Null for Cash bills and for legacy records that pre-date this feature.
-        /// </summary>
-        public string? OnlinePaymentMethod { get; set; }
-
-        /// <summary>
-        /// Foreign Key to Accounts table for structured online payments.
-        /// </summary>
-        public int? AccountId { get; set; }
-
-        /// <summary>
-        /// Navigation property for the account that received the payment.
-        /// </summary>
-        public Account? Account { get; set; }
-
-        // ── Audit History (Audit Drill-down) ──
-
-        /// <summary>All payment installments recorded against this specific bill.</summary>
+        public ObservableCollection<BillDescription> Items { get; set; } = new();
+        public ObservableCollection<BillDescription> ReturnedItems { get; set; } = new();
         public ObservableCollection<CreditPayment> PaymentLogs { get; set; } = new();
-
-        /// <summary>All returns recorded against this specific bill.</summary>
         public ObservableCollection<ReturnAuditGroup> ReturnLogs { get; set; } = new();
+        public ObservableCollection<Bill> ReturnHistory { get; set; } = new();
     }
 }

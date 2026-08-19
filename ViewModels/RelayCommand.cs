@@ -1,7 +1,7 @@
 using System;
 using System.Windows.Input;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     public class RelayCommand : ICommand
     {

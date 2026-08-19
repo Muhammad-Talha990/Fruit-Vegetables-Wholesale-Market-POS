@@ -1,6 +1,6 @@
 using System;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     /// <summary>
     /// Today's selling menu row (normalized).

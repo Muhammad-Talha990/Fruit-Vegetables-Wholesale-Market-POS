@@ -1,7 +1,7 @@
 using System;
 using System.IO;
 
-namespace FruitVegetableMarketPOS.Helpers
+namespace PMC_Wholesale_POS.Helpers
 {
     public static class AppLogger
     {
@@ -11,7 +11,7 @@ namespace FruitVegetableMarketPOS.Helpers
         static AppLogger()
         {
             var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            LogDirectory = Path.Combine(appData, "FruitVegetableMarketPOS", "logs");
+            LogDirectory = Path.Combine(appData, "PMC_Wholesale_POS", "logs");
             
             if (!Directory.Exists(LogDirectory))
                 Directory.CreateDirectory(LogDirectory);

@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 
-namespace FruitVegetableMarketPOS.Views
+namespace PMC_Wholesale_POS.Views
 {
     public partial class BillDetailWindow : Window
     {

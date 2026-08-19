@@ -1,6 +1,6 @@
 using System.Threading.Tasks;
 
-namespace FruitVegetableMarketPOS.Services
+namespace PMC_Wholesale_POS.Services
 {
     public interface IImageStorageService
     {

@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
 
-namespace FruitVegetableMarketPOS.Converters
+namespace PMC_Wholesale_POS.Converters
 {
     /// <summary>
     /// Maps a fruit/veg icon key to a colorful DrawingImage from FruitIcons.xaml.

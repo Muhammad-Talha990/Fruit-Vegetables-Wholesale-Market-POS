@@ -1,6 +1,6 @@
 using System;
 
-namespace FruitVegetableMarketPOS.Helpers
+namespace PMC_Wholesale_POS.Helpers
 {
     /// <summary>
     /// Pub/sub so billing top-bar stats and Dashboard refresh instantly after sales/payments/returns.

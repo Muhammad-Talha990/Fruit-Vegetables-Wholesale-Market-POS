@@ -1,6 +1,6 @@
 using System;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     /// <summary>
     /// Represents a payment account (Bank, Easypaisa, JazzCash) for receiving online payments.
@@ -19,6 +19,14 @@ namespace FruitVegetableMarketPOS.Models
         public string? BranchName { get; set; }
         public string? AccountNumber { get; set; }
         public bool IsActive { get; set; } = true;
+
+        public string StatusLabel => IsActive ? "Active" : "Inactive";
+
+        /// <summary>
+        /// True for bank / wallet accounts used when Payment Method is Online.
+        /// </summary>
+        public bool IsOnlinePaymentAccount =>
+            !string.Equals(AccountType?.Trim(), "Cash", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Helper property for UI display (e.g., "Meezan Bank - Main Branch").

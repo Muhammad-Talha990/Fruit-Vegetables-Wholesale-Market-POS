@@ -1,7 +1,7 @@
 using System;
 using System.ComponentModel;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     /// <summary>
     /// Represents a single item in the billing cart.
@@ -29,11 +29,43 @@ namespace FruitVegetableMarketPOS.Models
         /// <summary>Urdu name for display on the cart line.</summary>
         public string? NameUrdu { get; set; }
 
-        /// <summary>English / Urdu title for the cart item column.</summary>
-        public string DisplayName =>
-            string.IsNullOrWhiteSpace(NameUrdu)
-                ? ItemDescription
-                : $"{ItemDescription} / {NameUrdu}";
+        /// <summary>English name only for cart (no type suffix).</summary>
+        public string DisplayEnglish
+        {
+            get
+            {
+                var name = (ItemDescription ?? string.Empty).Trim();
+                var dashType = name.IndexOf(" - Type ", StringComparison.OrdinalIgnoreCase);
+                if (dashType > 0)
+                    name = name.Substring(0, dashType).Trim();
+
+                var dashGeneric = name.LastIndexOf(" - ", StringComparison.Ordinal);
+                if (dashGeneric > 0 && (name.IndexOf("Type", dashGeneric, StringComparison.OrdinalIgnoreCase) >= 0 || name.IndexOf("قسم", dashGeneric, StringComparison.OrdinalIgnoreCase) >= 0))
+                    name = name.Substring(0, dashGeneric).Trim();
+
+                var slashName = name.IndexOf(" / ", StringComparison.Ordinal);
+                if (slashName > 0)
+                    name = name.Substring(0, slashName).Trim();
+
+                return name;
+            }
+        }
+
+        /// <summary>Urdu name for cart — shown first, left-aligned.</summary>
+        public string DisplayUrdu => string.IsNullOrWhiteSpace(NameUrdu) ? string.Empty : NameUrdu.Trim();
+
+        /// <summary>Urdu then English for tooltips.</summary>
+        public string DisplayName
+        {
+            get
+            {
+                var en = DisplayEnglish;
+                var ur = DisplayUrdu;
+                if (string.IsNullOrWhiteSpace(ur)) return en;
+                if (string.IsNullOrWhiteSpace(en)) return ur;
+                return $"{ur}  {en}";
+            }
+        }
 
         private double _unitPrice;
         /// <summary>Unit price from the selected type (Type N price).</summary>

@@ -1,19 +1,19 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
-using FruitVegetableMarketPOS.Helpers;
+using PMC_Wholesale_POS.Helpers;
 
-namespace FruitVegetableMarketPOS.Services
+namespace PMC_Wholesale_POS.Services
 {
     public class ImageStorageService : IImageStorageService
     {
         private static readonly string BillRootFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FruitVegetableMarketPOS", "Images", "Bills");
+            "PMC_Wholesale_POS", "Images", "Bills");
 
         private static readonly string ProductRootFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FruitVegetableMarketPOS", "Images", "Products");
+            "PMC_Wholesale_POS", "Images", "Products");
 
         private const long MaxFileSizeBytes = 5 * 1024 * 1024; // 5MB
         private static readonly string[] AllowedExtensions = { ".jpg", ".jpeg", ".png" };

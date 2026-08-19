@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Data.Sqlite;
-using FruitVegetableMarketPOS.Data;
-using FruitVegetableMarketPOS.Data.Repositories;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Data;
+using PMC_Wholesale_POS.Data.Repositories;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Services
+namespace PMC_Wholesale_POS.Services
 {
     /// <summary>
     /// Reporting helper DTO for product-wise reports.

@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     /// <summary>Checkbox row when copying yesterday's POS menu into today.</summary>
     public class PreviousDayMenuItem : INotifyPropertyChanged

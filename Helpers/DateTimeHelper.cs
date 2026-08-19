@@ -1,6 +1,6 @@
 using System;
 
-namespace FruitVegetableMarketPOS.Helpers
+namespace PMC_Wholesale_POS.Helpers
 {
     /// <summary>
     /// Centralised date-time helper for transactional consistency.

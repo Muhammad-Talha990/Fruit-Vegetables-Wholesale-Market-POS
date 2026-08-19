@@ -2,11 +2,11 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using FruitVegetableMarketPOS.Data.Repositories;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Data.Repositories;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Services
+namespace PMC_Wholesale_POS.Services
 {
     /// <summary>
     /// Thread-safe in-memory cache for Items and Users.
@@ -45,9 +45,7 @@ namespace FruitVegetableMarketPOS.Services
                 _barcodeIndex.Clear();
                 foreach (var item in items)
                 {
-                    _itemCache.TryAdd(item.Id, item);
-                    if (!string.IsNullOrWhiteSpace(item.Barcode))
-                        _barcodeIndex.TryAdd(item.Barcode, item.Id);
+                    _itemCache.TryAdd(item.ItemId, item);
                 }
 
                 // Load Users
@@ -79,26 +77,12 @@ namespace FruitVegetableMarketPOS.Services
             return null;
         }
 
-        public List<Item> GetAllItems()
-        {
-            return _itemCache.Values.OrderBy(i => i.Description).ToList();
-        }
+        public List<Item> GetAllItems() =>
+            _itemCache.Values.OrderBy(i => i.ItemName).ToList();
 
-        public void UpdateItemInCache(Item item)
-        {
-            if (_itemCache.TryGetValue(item.Id, out var existing) && !string.IsNullOrWhiteSpace(existing.Barcode))
-                _barcodeIndex.TryRemove(existing.Barcode, out _);
+        public void UpdateItemInCache(Item item) => _itemCache[item.ItemId] = item;
 
-            _itemCache[item.Id] = item;
-            if (!string.IsNullOrWhiteSpace(item.Barcode))
-                _barcodeIndex[item.Barcode] = item.Id;
-        }
-
-        public void RemoveItemFromCache(int id)
-        {
-            if (_itemCache.TryRemove(id, out var removed) && !string.IsNullOrWhiteSpace(removed.Barcode))
-                _barcodeIndex.TryRemove(removed.Barcode, out _);
-        }
+        public void RemoveItemFromCache(int id) => _itemCache.TryRemove(id, out _);
 
         // ────────────────────────────────────────────
         //  USER CACHE METHODS

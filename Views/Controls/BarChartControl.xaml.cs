@@ -12,9 +12,9 @@ using Color = System.Windows.Media.Color;
 using Point = System.Windows.Point;
 using Rectangle = System.Windows.Shapes.Rectangle;
 using Brushes = System.Windows.Media.Brushes;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Views.Controls
+namespace PMC_Wholesale_POS.Views.Controls
 {
     /// <summary>
     /// Pure WPF Canvas bar chart — no third-party libraries.

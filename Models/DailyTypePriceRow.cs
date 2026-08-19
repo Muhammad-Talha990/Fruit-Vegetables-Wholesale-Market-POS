@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     /// <summary>One price row when adding an item to today's list (type 1…10).</summary>
     public class DailyTypePriceRow : INotifyPropertyChanged

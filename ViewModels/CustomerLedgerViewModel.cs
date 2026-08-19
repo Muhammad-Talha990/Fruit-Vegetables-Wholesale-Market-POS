@@ -4,12 +4,12 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
-using FruitVegetableMarketPOS.Services;
-using FruitVegetableMarketPOS.Data.Repositories;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
+using PMC_Wholesale_POS.Services;
+using PMC_Wholesale_POS.Data.Repositories;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     /// <summary>
     /// ViewModel for the Customer Ledger screen.
@@ -56,11 +56,28 @@ namespace FruitVegetableMarketPOS.ViewModels
             private set => SetProperty(ref _customer, value);
         }
 
-        // ── Ledger data ──
-        public ObservableCollection<Bill> LedgerEntries { get; } = new();
+        public class LedgerRow
+        {
+            public DateTime CreatedAt { get; set; }
+            public string InvoiceDisplay { get; set; } = string.Empty;
+            public string SubtotalDisplay { get; set; } = "—";
+            public double PreviousCredit { get; set; }
+            public double TotalBanam { get; set; }
+            public double ReceivedAmount { get; set; }
+            public double PendingCredit { get; set; }
+            public bool HasPendingCredit => PendingCredit > 0.01;
+            public bool IsPayment { get; set; }
+            public bool IsBill => !IsPayment;
+            public bool ShowViewDetail => true;
+            public Bill? Bill { get; set; }
+            public CreditPayment? Payment { get; set; }
+        }
 
-        // ── Summary footer ──
+        public ObservableCollection<LedgerRow> LedgerEntries { get; } = new();
+
+        // ── Summary: Total Purchased / Total paid / Total Pending ──
         private double _totalCredit;
+        /// <summary>کل بنام — all purchases for this customer (plus any سابقہ before the first bill).</summary>
         public double TotalCredit
         {
             get => _totalCredit;
@@ -68,6 +85,7 @@ namespace FruitVegetableMarketPOS.ViewModels
         }
 
         private double _totalPaid;
+        /// <summary>وصولی — cash at sale plus later recoveries.</summary>
         public double TotalPaid
         {
             get => _totalPaid;
@@ -75,6 +93,7 @@ namespace FruitVegetableMarketPOS.ViewModels
         }
 
         private double _totalPending;
+        /// <summary>بقیہ رقم — current credit from Last_Bill_id.</summary>
         public double TotalPending
         {
             get => _totalPending;
@@ -83,6 +102,31 @@ namespace FruitVegetableMarketPOS.ViewModels
 
         /// <summary>True when customer has any unpaid dues.</summary>
         public bool HasPendingDues => TotalPending > 0.01;
+
+        private bool _hasOpeningBalance;
+        /// <summary>True when a previous-dues (opening balance) entry has already been recorded for this customer.
+        /// Once set, the "+ Previous Dues" button is hidden so it cannot be entered twice.</summary>
+        public bool HasOpeningBalance
+        {
+            get => _hasOpeningBalance;
+            private set
+            {
+                if (SetProperty(ref _hasOpeningBalance, value))
+                    OnPropertyChanged(nameof(CanAddPreviousDues));
+            }
+        }
+
+        /// <summary>Inverse — button is shown only while no opening balance exists yet.</summary>
+        public bool CanAddPreviousDues => !HasOpeningBalance;
+
+        private double _totalSabqa;
+        public double TotalSabqa
+        {
+            get => _totalSabqa;
+            private set => SetProperty(ref _totalSabqa, value);
+        }
+
+        public double TotalQulBanam => TotalSabqa + TotalCredit;
 
         // ── Pay Dues (FIFO multi-bill) panel ──
         private bool _isPayDuesPanelOpen;
@@ -171,7 +215,8 @@ namespace FruitVegetableMarketPOS.ViewModels
             }
         }
         public bool HasSelectedBill => SelectedBill != null;
-        public double SelectedBillRemaining => SelectedBill?.RemainingAmount ?? 0;
+        public double SelectedBillRemaining =>
+            Customer == null ? 0 : _creditService.GetPendingCredit(Customer.CustomerId);
 
         public ObservableCollection<BillAuditTimelineEntry> BillAuditTimeline { get; } = new();
 
@@ -361,7 +406,7 @@ namespace FruitVegetableMarketPOS.ViewModels
             _accountService = accountService;
 
             RefreshCommand          = new RelayCommand(_ => Refresh());
-            OpenPaymentPanelCommand = new RelayCommand(obj => OpenPaymentPanel(obj as Bill));
+            OpenPaymentPanelCommand = new RelayCommand(obj => OpenPaymentPanel(AsBill(obj)));
             ClosePaymentPanelCommand= new RelayCommand(_ => ClosePaymentPanel());
             RecordPaymentCommand    = new RelayCommand(_ => RecordPayment());
             PayFullRemainingCommand = new RelayCommand(_ => PayFullRemaining());
@@ -372,8 +417,8 @@ namespace FruitVegetableMarketPOS.ViewModels
             OpenOpeningBalancePanelCommand = new RelayCommand(_ => OpenOpeningBalancePanel());
             CloseOpeningBalancePanelCommand = new RelayCommand(_ => CloseOpeningBalancePanel());
             SaveOpeningBalanceCommand = new RelayCommand(_ => SaveOpeningBalance());
-            ViewBillCommand         = new RelayCommand(obj => ViewBill(obj as Bill));
-            PrintBillCommand        = new RelayCommand(obj => PrintBill(obj as Bill));
+            ViewBillCommand         = new RelayCommand(obj => ViewLedgerRow(obj));
+            PrintBillCommand        = new RelayCommand(obj => PrintLedgerRow(obj));
             PrintLedgerCommand      = new RelayCommand(_ => PrintLedger());
             OpenReturnDetailCommand = new RelayCommand(obj => OpenReturnDetail(obj as BillAuditTimelineEntry));
             CloseReturnDetailCommand= new RelayCommand(_ => SelectedReturnDetail = null);
@@ -407,10 +452,11 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             try
             {
-                var accounts = _accountService.GetActiveAccounts();
+                var accounts = _accountService.GetOnlinePaymentAccounts();
+                var previousId = SelectedAccount?.Id;
                 ActiveAccounts = new ObservableCollection<Account>(accounts);
-                if (ActiveAccounts.Any())
-                    SelectedAccount = ActiveAccounts.First();
+                SelectedAccount = ActiveAccounts.FirstOrDefault(a => a.Id == previousId)
+                                  ?? ActiveAccounts.FirstOrDefault();
             }
             catch (Exception ex)
             {
@@ -422,7 +468,7 @@ namespace FruitVegetableMarketPOS.ViewModels
         //  LOAD
         // ────────────────────────────────────────────
 
-        public void Load(int customerId)
+        public void Load(string customerId)
         {
             try
             {
@@ -456,48 +502,62 @@ namespace FruitVegetableMarketPOS.ViewModels
 
             try
             {
-                var bills = _billRepo.GetBillsByCustomerId(Customer.CustomerId);
-                LedgerEntries.Clear();
+                var bills = _billRepo.GetBillsByCustomerId(Customer.CustomerId) ?? new List<Bill>();
+                var payments = _creditService.GetPaymentHistory(Customer.CustomerId) ?? new List<CreditPayment>();
+                var pending = _creditService.GetPendingCredit(Customer.CustomerId);
+
+                HasOpeningBalance = _billRepo.CustomerHasOpeningBalance(Customer.CustomerId);
+
+                var openingSabqa = bills.OrderBy(b => b.BillDateTime).FirstOrDefault()?.PreviousBalance ?? 0;
+                TotalCredit = Math.Round(openingSabqa + bills.Sum(b => b.GrandTotal), 2);
+                TotalPaid = Math.Round(bills.Sum(b => b.AppliedReceived) + payments.Sum(p => p.Received), 2);
+                TotalPending = Math.Max(0, Math.Round(pending, 2));
+
+                var rows = new List<LedgerRow>();
                 foreach (var bill in bills)
-                    LedgerEntries.Add(bill);
+                {
+                    bill.Customer = Customer;
+                    rows.Add(new LedgerRow
+                    {
+                        CreatedAt = bill.BillDateTime,
+                        InvoiceDisplay = bill.InvoiceNumber,
+                        SubtotalDisplay = $"Rs. {bill.SubTotal:N0}",
+                        PreviousCredit = Math.Round(bill.PreviousBalance, 2),
+                        TotalBanam = Math.Round(bill.TotalAmount > 0.01 ? bill.TotalAmount : bill.CombinedBanam, 2),
+                        ReceivedAmount = Math.Round(bill.AppliedReceived, 2),
+                        PendingCredit = Math.Round(bill.Credit, 2),
+                        IsPayment = false,
+                        Bill = bill
+                    });
+                }
+                foreach (var pay in payments)
+                {
+                    rows.Add(new LedgerRow
+                    {
+                        CreatedAt = pay.PaidAt,
+                        InvoiceDisplay = pay.PaymentId,
+                        SubtotalDisplay = "—",
+                        PreviousCredit = Math.Round(pay.PreviousBalance, 2),
+                        TotalBanam = Math.Round(pay.PreviousBalance, 2),
+                        ReceivedAmount = Math.Round(pay.Received, 2),
+                        PendingCredit = Math.Round(pay.Credit, 2),
+                        IsPayment = true,
+                        Payment = pay
+                    });
+                }
 
-                // Summary: Purchased = all bill amounts, Paid = all paid, Pending = remaining dues
-                TotalCredit = Math.Round(LedgerEntries.Sum(e => e.GrandTotal), 2);
-                TotalPaid = Math.Round(LedgerEntries.Sum(e => e.PaidAmount), 2);
-                TotalPending = Math.Round(LedgerEntries.Sum(e => e.RemainingAmount), 2);
+                LedgerEntries.Clear();
+                foreach (var row in rows.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.InvoiceDisplay, StringComparer.OrdinalIgnoreCase))
+                    LedgerEntries.Add(row);
 
-                // Refresh the customer's pending credit too
                 Customer.PendingCredit = TotalPending;
+                Customer.Status = Customer.StatusFromCredit(TotalPending);
                 OnPropertyChanged(nameof(TotalPending));
                 OnPropertyChanged(nameof(TotalPaid));
                 OnPropertyChanged(nameof(TotalCredit));
                 OnPropertyChanged(nameof(HasPendingDues));
                 OnPropertyChanged(nameof(Customer));
                 (OpenPayDuesPanelCommand as RelayCommand)?.RaiseCanExecuteChanged();
-
-                var snapshot = _ledgerRepo.GetIntegritySnapshot(Customer.CustomerId);
-                if (Math.Abs(snapshot.Drift) > 0.01)
-                {
-                    StatusMessage = $"⚠ Ledger drift detected: Rs. {snapshot.Drift:N2}. Rebuilding running balances...";
-                    _ledgerRepo.RebuildRunningBalances(Customer.CustomerId);
-                    var refreshedBills = _billRepo.GetBillsByCustomerId(Customer.CustomerId);
-                    LedgerEntries.Clear();
-                    foreach (var bill in refreshedBills)
-                        LedgerEntries.Add(bill);
-
-                    TotalCredit = Math.Round(LedgerEntries.Sum(e => e.GrandTotal), 2);
-                    TotalPaid = Math.Round(LedgerEntries.Sum(e => e.PaidAmount), 2);
-                    TotalPending = Math.Round(LedgerEntries.Sum(e => e.RemainingAmount), 2);
-                    Customer.PendingCredit = TotalPending;
-
-                    OnPropertyChanged(nameof(TotalPending));
-                    OnPropertyChanged(nameof(TotalPaid));
-                    OnPropertyChanged(nameof(TotalCredit));
-                    OnPropertyChanged(nameof(HasPendingDues));
-                    OnPropertyChanged(nameof(Customer));
-                    (OpenPayDuesPanelCommand as RelayCommand)?.RaiseCanExecuteChanged();
-                    StatusMessage = "Ledger audit recalculated successfully.";
-                }
             }
             catch (Exception ex)
             {
@@ -573,17 +633,27 @@ namespace FruitVegetableMarketPOS.ViewModels
         //  PAYMENT RECORDING
         // ────────────────────────────────────────────
 
+        private static Bill? AsBill(object? obj)
+        {
+            if (obj is Bill bill) return bill;
+            if (obj is LedgerRow row) return row.Bill;
+            return null;
+        }
+
         private void OpenPaymentPanel(Bill? bill)
         {
-            if (bill == null || !bill.HasPendingCredit) return;
+            if (Customer == null) return;
+            if (_creditService.GetPendingCredit(Customer.CustomerId) <= 0.01) return;
             ClosePayDuesPanel();
             CloseOpeningBalancePanel();
-            // Re-fetch from DB to get latest PaidAmount/RemainingAmount
-            var fresh = _creditService.GetBillById(bill.BillId);
-            if (fresh != null)
+            if (bill != null)
             {
-                fresh.Customer = Customer;
-                bill = fresh;
+                var fresh = _creditService.GetBillById(bill.BillId);
+                if (fresh != null)
+                {
+                    fresh.Customer = Customer;
+                    bill = fresh;
+                }
             }
             SelectedBill       = bill;
             PaymentAmountText  = string.Empty;
@@ -605,8 +675,7 @@ namespace FruitVegetableMarketPOS.ViewModels
 
         private void PayFullRemaining()
         {
-            if (SelectedBill != null)
-                PaymentAmountText = SelectedBill.RemainingAmount.ToString("F2");
+            PaymentAmountText = SelectedBillRemaining.ToString("F2");
         }
 
         /// <summary>Same live preview rules as Pay Dues (apply / change / remaining).</summary>
@@ -756,11 +825,24 @@ namespace FruitVegetableMarketPOS.ViewModels
                     DuesNote,
                     SelectedPaymentMethod);
 
+                try
+                {
+                    _printService.PrintDuesPaymentReceipt(
+                        Customer,
+                        result,
+                        _authService.CurrentUser?.FullName ?? "Cashier",
+                        SelectedPaymentMethod);
+                }
+                catch (Exception pex)
+                {
+                    AppLogger.Error("Pay Dues receipt print failed", pex);
+                }
+
                 string methodDisplay = IsOnlinePayment
                     ? $"{SelectedPaymentMethod} ({SelectedAccount?.DisplayName})"
                     : SelectedPaymentMethod;
 
-                // Pay Dues does NOT print — payment slips are only for individual bill Pay Due
+                // Pay Dues prints a payment slip (amount details only)
                 LoadLedger();
 
                 var lines = new System.Text.StringBuilder();
@@ -803,9 +885,9 @@ namespace FruitVegetableMarketPOS.ViewModels
             {
                 PaymentError = string.Empty;
 
-                if (SelectedBill == null)
+                if (Customer == null)
                 {
-                    PaymentError = "No bill selected.";
+                    PaymentError = "No customer loaded.";
                     return;
                 }
 
@@ -821,32 +903,33 @@ namespace FruitVegetableMarketPOS.ViewModels
                     return;
                 }
 
-                double remaining = SelectedBill.RemainingAmount;
+                double remaining = SelectedBillRemaining;
                 if (remaining <= 0.01)
                 {
-                    PaymentError = "This bill is already fully paid.";
+                    PaymentError = "This customer has no pending credit.";
                     return;
                 }
 
-                // Online: no change — cannot exceed remaining (same as Pay Dues)
                 if (IsOnlinePayment && cash > remaining + 0.001)
                 {
                     PaymentError = $"Online amount (Rs. {cash:N0}) cannot exceed remaining (Rs. {remaining:N0}).\nآن لائن رقم باقی واجب الادا سے زیادہ نہیں ہو سکتی۔";
                     return;
                 }
 
-                string invoiceNumber = SelectedBill.InvoiceNumber;
-                int billId = SelectedBill.BillId;
-
-                // Shared payment module (cash overpay → change)
-                var result = _creditService.RecordPayment(
-                    SelectedBill.BillId, cash, PaymentNote, SelectedPaymentMethod);
+                // Payments always reduce Last_Bill_id credit — they are not allocated to one invoice.
+                var result = _creditService.RecordDuesPayment(
+                    Customer.CustomerId,
+                    cash,
+                    PaymentNote,
+                    SelectedPaymentMethod);
 
                 try
                 {
-                    result.Bill.Customer = Customer;
-                    _printService.PrintPaymentReceipt(
-                        result.Bill, result.AppliedAmount, _authService.CurrentUser?.FullName ?? "Cashier");
+                    _printService.PrintDuesPaymentReceipt(
+                        Customer,
+                        result,
+                        _authService.CurrentUser?.FullName ?? "Cashier",
+                        SelectedPaymentMethod);
                 }
                 catch (Exception pex)
                 {
@@ -859,27 +942,20 @@ namespace FruitVegetableMarketPOS.ViewModels
 
                 var lines = new System.Text.StringBuilder();
                 lines.AppendLine($"Cash received: Rs. {result.CashReceived:N2} ({methodDisplay})");
-                lines.AppendLine($"Applied to Bill #{invoiceNumber}: Rs. {result.AppliedAmount:N2}");
+                lines.AppendLine($"Applied to pending: Rs. {result.AppliedAmount:N2}");
                 if (result.ChangeGiven > 0.01)
                     lines.AppendLine($"Change given: Rs. {result.ChangeGiven:N2}");
-                if (result.IsFullyPaid)
-                    lines.AppendLine("Bill fully paid.");
+                if (result.IsFullyCleared)
+                    lines.AppendLine("All pending dues cleared.");
                 else
-                    lines.AppendLine($"Remaining on bill: Rs. {result.RemainingAfter:N2}");
+                    lines.AppendLine($"Remaining pending: Rs. {result.RemainingPending:N2}");
 
-                StatusMessage = result.IsFullyPaid
-                    ? $"✓ Bill #{invoiceNumber} paid. Applied Rs. {result.AppliedAmount:N2}." +
+                StatusMessage = result.IsFullyCleared
+                    ? $"✓ Pending cleared. Applied Rs. {result.AppliedAmount:N2}." +
                       (result.ChangeGiven > 0.01 ? $" Change Rs. {result.ChangeGiven:N2}." : "")
-                    : $"✓ Applied Rs. {result.AppliedAmount:N2} to Bill #{invoiceNumber}. Remaining Rs. {result.RemainingAfter:N2}.";
+                    : $"✓ Applied Rs. {result.AppliedAmount:N2}. Remaining pending Rs. {result.RemainingPending:N2}.";
 
                 LoadLedger();
-
-                var refreshedBill = _creditService.GetBillById(billId);
-                if (refreshedBill != null)
-                {
-                    refreshedBill.Customer = Customer;
-                    SelectedBill = refreshedBill;
-                }
 
                 CustomerEvents.NotifyCreditsChanged();
                 SalesEvents.NotifyChanged();
@@ -894,46 +970,115 @@ namespace FruitVegetableMarketPOS.ViewModels
                 AppLogger.Error("CustomerLedgerViewModel.RecordPayment failed", ex);
             }
         }
+        private void ViewLedgerRow(object? obj)
+        {
+            if (obj is LedgerRow { IsPayment: true, Payment: not null } payRow)
+            {
+                var pay = payRow.Payment;
+                SelectedBill = new Bill
+                {
+                    BillId = pay.PaymentId,
+                    Customer = Customer,
+                    CustomerId = Customer?.CustomerId,
+                    BillDateTime = pay.PaidAt,
+                    PreviousBalance = pay.PreviousBalance,
+                    Received = pay.Received,
+                    Credit = pay.Credit,
+                    TotalAmount = pay.PreviousBalance,
+                    PaymentMethod = string.IsNullOrWhiteSpace(pay.PaymentMethod) ? "Cash" : pay.PaymentMethod,
+                    Type = "Payment"
+                };
+                SelectedBill.ApplyReceiptMeta(_authService.CurrentUser?.FullName ?? "Cashier");
+                SelectedReturnDetail = null;
+                IsBillDetailOpen = true;
+                return;
+            }
+
+            ViewBill(AsBill(obj));
+        }
+
         private void ViewBill(Bill? bill)
         {
             if (bill == null) return;
 
-            try 
+            try
             {
-                // Deep load Audit Logs (Items, Payments, Returns)
-                _billRepo.LoadAuditLogs(bill);
-                SelectedBill = bill;
-                BuildBillAuditTimeline(bill);
+                var full = _billRepo.GetById(bill.BillId) ?? bill;
+                full.Customer ??= Customer;
+                full.NormalizeCashReturn();
+                full.ApplyReceiptMeta(_authService.CurrentUser?.FullName ?? "Cashier");
+                SelectedBill = full;
                 SelectedReturnDetail = null;
                 IsBillDetailOpen = true;
             }
             catch (Exception ex)
             {
-                AppLogger.Error("Failed to load bill audit details", ex);
-                ShowPopupError("Failed to load detailed bill history.");
+                AppLogger.Error("Failed to load bill preview", ex);
+                ShowPopupError("Failed to load bill preview.");
             }
+        }
+
+        private void PrintLedgerRow(object? obj)
+        {
+            if (obj is LedgerRow { IsPayment: true, Payment: not null } payRow)
+            {
+                try
+                {
+                    var pay = payRow.Payment;
+                    var stub = new Bill
+                    {
+                        BillId = pay.PaymentId,
+                        Customer = Customer,
+                        CustomerId = Customer?.CustomerId,
+                        Credit = pay.Credit,
+                        Received = pay.Received
+                    };
+                    _printService.PrintPaymentReceipt(
+                        stub,
+                        pay.Received,
+                        _authService.CurrentUser?.FullName ?? "System Admin",
+                        remainingAfter: pay.Credit,
+                        previousBalance: pay.PreviousBalance,
+                        paymentMethod: string.IsNullOrWhiteSpace(pay.PaymentMethod) ? "Cash" : pay.PaymentMethod);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Error("Failed to print payment from ledger", ex);
+                    ShowPopupError("Failed to print payment.");
+                }
+                return;
+            }
+
+            PrintBill(AsBill(obj));
         }
 
         private void PrintBill(Bill? bill)
         {
-            if (bill == null || Customer == null) return;
-            // Deep load audit logs (payments & returns) to ensure invoice-level data is available for printing
+            if (bill == null) return;
+
             try
             {
-                _billRepo.LoadAuditLogs(bill);
+                if (string.Equals(bill.Type, "Payment", StringComparison.OrdinalIgnoreCase) ||
+                    bill.BillId.StartsWith("P", StringComparison.OrdinalIgnoreCase))
+                {
+                    _printService.PrintPaymentReceipt(
+                        bill,
+                        bill.Received,
+                        _authService.CurrentUser?.FullName ?? "System Admin",
+                        remainingAfter: bill.Credit,
+                        previousBalance: bill.PreviousBalance,
+                        paymentMethod: string.IsNullOrWhiteSpace(bill.PaymentMethod) ? "Cash" : bill.PaymentMethod);
+                    return;
+                }
+
+                var full = _billRepo.GetById(bill.BillId) ?? bill;
+                full.Customer ??= Customer;
+                _printService.PrintReceipt(full, _authService.CurrentUser?.FullName ?? "System Admin");
             }
             catch (Exception ex)
             {
-                AppLogger.Error("Failed to load bill audit logs before printing", ex);
-            }
-
-            // Load the full timeline and filter for this specific bill's events
-            // Use invoice-based ledger printing (new behavior). Do NOT print Dr/Cr running balances.
-            var ok = _printService.PrintInvoiceLedgerStatement(bill.BillId);
-            if (!ok)
-            {
-                // Fallback to standard receipt if invoice-ledger printing fails
-                _printService.PrintReceipt(bill, _authService.CurrentUser?.FullName ?? "System Admin");
+                AppLogger.Error("Failed to print bill from ledger", ex);
+                ShowPopupError("Failed to print bill.");
             }
         }
 
@@ -941,12 +1086,33 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             if (Customer == null)
             {
-                ShowPopupError("No ledger entries found to print.");
+                ShowPopupError("No customer selected.");
                 return;
             }
 
-            // Deprecated: transaction-based customer ledger printing has been removed.
-            ShowPopupError("Ledger printing disabled. Use invoice-level printing: open a bill and click Print.");
+            try
+            {
+                var bills = _billRepo.GetBillsByCustomerId(Customer.CustomerId) ?? new List<Bill>();
+                var payments = _creditService.GetPaymentHistory(Customer.CustomerId) ?? new List<CreditPayment>();
+                if (bills.Count == 0 && payments.Count == 0)
+                {
+                    ShowPopupError("No ledger entries found to print.");
+                    return;
+                }
+
+                var ok = _printService.PrintCustomerLedger(
+                    Customer,
+                    bills,
+                    payments,
+                    _authService.CurrentUser?.FullName ?? "System Admin");
+                if (!ok)
+                    ShowPopupError("Failed to print customer ledger.");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("Failed to print customer ledger", ex);
+                ShowPopupError("Failed to print customer ledger.");
+            }
         }
 
         private void CloseBillDetail()
@@ -990,7 +1156,7 @@ namespace FruitVegetableMarketPOS.ViewModels
                     IsRefund = false,
                     // Sale Created MUST sort first (SortOrder=0); regular payments sort after returns (SortOrder=3)
                     SortOrder = isSale ? 0 : 3,
-                    SourceOrderId = payment.PaymentId,
+                    SourceOrderId = int.TryParse(payment.PaymentId.TrimStart('P', 'p'), out var pid) ? pid : 0,
                     ReturnGroup = null,
                     BalanceImpact = Math.Abs(payment.AmountPaid)
                 });

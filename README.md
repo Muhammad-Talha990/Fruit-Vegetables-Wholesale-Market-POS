@@ -1,11 +1,11 @@
-# Fruit & Vegetable Market POS (سبزی منڈی)
+# PMC_Wholesale_POS — Pak Madinah Commission Agents
 
-[![.NET Build](https://github.com/Muhammad-Talha990/Fruit-Vegetables-Market-POS/actions/workflows/dotnet-build.yml/badge.svg)](https://github.com/Muhammad-Talha990/Fruit-Vegetables-Market-POS/actions/workflows/dotnet-build.yml)
+[![.NET Build](https://github.com/Muhammad-Talha990/Fruit-Vegetables-Wholesale-Market-POS/actions/workflows/dotnet-build.yml/badge.svg)](https://github.com/Muhammad-Talha990/Fruit-Vegetables-Wholesale-Market-POS/actions/workflows/dotnet-build.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows-blue)
 ![Framework](https://img.shields.io/badge/framework-.NET%208%20WPF-orange)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-A professional Point of Sale (POS) for fruit & vegetable markets (سبزی منڈی) — branded as **PMC (Pak Madinah Commission Agents)**. Built with .NET 8 WPF, SQLite, and a clear daily-selling workflow.
+A professional Point of Sale (POS) for **PMC — Pak Madinah Commission Agents**. Built with .NET 8 WPF, SQLite, and a clear daily-selling workflow. Technical project name: **PMC_Wholesale_POS**.
 
 ---
 
@@ -20,8 +20,6 @@ A professional Point of Sale (POS) for fruit & vegetable markets (سبزی من�
 ### 👥 Customer & Credit Management
 - **Smart Ledgers**: 100% accurate, chronological transaction history for every customer.
 - **Credit Tracking**: Manage 'Udhar' (Store Credit) with automated balance reconciliation.
-- **Return Processing**: Integrated return module that updates stock and credit ledgers in real-time.
-
 ### 📦 Daily Menu & Catalog
 - **Today's Menu**: Select which items sell today with type-based unit prices.
 - **Product Photos**: Menu cards load images from `Assets/Products`.
@@ -29,7 +27,7 @@ A professional Point of Sale (POS) for fruit & vegetable markets (سبزی من�
 
 ### 📊 Professional Reporting & Analytics
 - **Interactive Analytics Dashboard**: WPF bar charts for sales trends and top products.
-- **KPI Summary Cards**: Revenue, returns, credit due, recovered credit, cash drawer, online.
+- **KPI Summary Cards**: Revenue, credit due, recovered credit, cash drawer, online.
 - **Thermal Printing**: 80mm ESC/POS receipts, gate pass, and payment slips.
 
 ---
@@ -47,7 +45,7 @@ A professional Point of Sale (POS) for fruit & vegetable markets (سبزی من�
 ## 📁 Repository Structure
 
 ```text
-FruitVegetableMarketPOS/
+PMC_Wholesale_POS/
 ├── Assets/          # Icons, Branding, and Media assets
 ├── Data/            # Repository pattern implementation and SQLite Logic
 ├── Docs/            # Detailed documentation (Schema, Audits, Financials)
@@ -71,26 +69,26 @@ FruitVegetableMarketPOS/
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/Muhammad-Talha990/Fruit-Vegetables-Market-POS.git
-   cd Fruit-Vegetables-Market-POS
+   git clone https://github.com/Muhammad-Talha990/Fruit-Vegetables-Wholesale-Market-POS.git
+   cd Fruit-Vegetables-Wholesale-Market-POS
    ```
 
 2. **Restore & Build**:
    ```bash
-   dotnet restore FruitVegetableMarketPOS.sln
-   dotnet build FruitVegetableMarketPOS.sln
+   dotnet restore PMC_Wholesale_POS.sln
+   dotnet build PMC_Wholesale_POS.sln
    ```
 
 3. **Launch**:
    ```bash
-   dotnet run --project FruitVegetableMarketPOS.csproj
+   dotnet run --project PMC_Wholesale_POS.csproj
    ```
    Or from PowerShell in this folder:
    ```powershell
    .\run.ps1
    ```
 
-*Note: The SQLite database is created automatically under `%LOCALAPPDATA%\FruitVegetableMarketPOS\` on first launch.*
+*Note: The SQLite database is stored at `%LOCALAPPDATA%\PMC_Wholesale_POS\PMC_Wholesale_POS.db`. Existing data is opened in place and is never recreated.*
 
 ---
 

@@ -4,20 +4,19 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
-using FruitVegetableMarketPOS.Services;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
+using PMC_Wholesale_POS.Services;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     /// <summary>
     /// Item catalog: English/Urdu name + category only.
-    /// Prices and types are set on Billing → Add Today.
+    /// Prices are set on Billing → Add Today.
     /// </summary>
     public class ProductsViewModel : BaseViewModel
     {
         private readonly ItemService _itemService;
-        private readonly ItemTypeService _itemTypeService;
         private readonly CategoryService _categoryService;
 
         public ObservableCollection<Item> Products { get; set; } = new();
@@ -91,11 +90,9 @@ namespace FruitVegetableMarketPOS.ViewModels
 
         public ProductsViewModel(
             ItemService itemService,
-            ItemTypeService itemTypeService,
             CategoryService categoryService)
         {
             _itemService = itemService;
-            _itemTypeService = itemTypeService;
             _categoryService = categoryService;
 
             AddCommand = new RelayCommand(AddProduct);
@@ -142,7 +139,6 @@ namespace FruitVegetableMarketPOS.ViewModels
             CategoryFilters.Add(new PosCategoryChip { Label = "All (تمام)", Category = null, IsSelected = SelectedCategoryFilter == null });
 
             foreach (var cat in _categoryService.GetAllActive()
-                         .Where(c => c.Name is "Fruits" or "Vegetables")
                          .OrderBy(c => c.DisplayOrder).ThenBy(c => c.Name))
             {
                 CategoryList.Add(cat);
@@ -235,7 +231,6 @@ namespace FruitVegetableMarketPOS.ViewModels
                 c.CategoryId == FormCategoryId ||
                 c.Name.Equals(FormCategory?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase));
 
-            // Catalog only — unit prices/types live on Billing → Add Today (ItemTypes).
             var existing = SelectedProduct;
 
             return new Item
@@ -269,12 +264,15 @@ namespace FruitVegetableMarketPOS.ViewModels
                 var item = BuildItemFromForm(0);
                 item.Barcode = AllocateNextPosCode();
 
+                if (item.CategoryId == null)
+                {
+                    ShowPopupError("Please select Fruits or Vegetables.");
+                    return;
+                }
+
                 _itemService.AddItem(item);
 
-                // Default Type 1 so the item can be added on Billing; price set there.
-                _itemTypeService.ReplaceWithNumberedTypes(item.Id, new[] { 0.0 });
-
-                StatusMessage = $"✓ Item '{item.Description}' added (#{item.Barcode}). Set price on Billing.";
+                StatusMessage = $"✓ Item '{item.Description}' added (#{item.Barcode}).";
                 ShowPopupSuccess($"'{item.Description}' added successfully!");
 
                 ClearForm();
@@ -299,6 +297,12 @@ namespace FruitVegetableMarketPOS.ViewModels
                 if (!ValidateForm()) return;
 
                 var item = BuildItemFromForm(SelectedProduct.Id);
+                if (item.CategoryId == null)
+                {
+                    ShowPopupError("Please select Fruits or Vegetables.");
+                    return;
+                }
+
                 _itemService.UpdateItem(item, _originalBarcode);
 
                 StatusMessage = $"✓ '{FormName}' name updated!";
@@ -352,8 +356,8 @@ namespace FruitVegetableMarketPOS.ViewModels
             { ShowPopupError("English product name is required."); return false; }
             if (string.IsNullOrWhiteSpace(FormNameUrdu))
             { ShowPopupError("Urdu name (نام اردو) is required."); return false; }
-            if (FormCategoryId == null && string.IsNullOrWhiteSpace(FormCategory))
-            { ShowPopupError("Please select a category."); return false; }
+            if (FormCategoryId == null)
+            { ShowPopupError("Please select Fruits or Vegetables."); return false; }
 
             return true;
         }

@@ -7,8 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <AssemblyName>FruitVegetableMarketPOS</AssemblyName>
-    <RootNamespace>FruitVegetableMarketPOS</RootNamespace>
+    <AssemblyName>PMC_Wholesale_POS</AssemblyName>
+    <RootNamespace>PMC_Wholesale_POS</RootNamespace>
     <ApplicationIcon>Assets\logo.ico</ApplicationIcon>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <AssemblyTitle>PMC — Pak Madinah Commission Agents</AssemblyTitle>
@@ -21,7 +21,7 @@
     <Description>PMC — Pak Madinah Commission Agents</Description>
   </PropertyGroup>
 
-  <ItemGroup>
+    <ItemGroup>
     <Resource Include="Assets\logo.png" />
     <Resource Include="Assets\logo.ico" />
     <!-- Copy all product photos next to the EXE so menu cards can load them -->

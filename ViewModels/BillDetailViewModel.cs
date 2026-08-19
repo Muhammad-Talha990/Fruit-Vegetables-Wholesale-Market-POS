@@ -1,7 +1,7 @@
 using System.Windows;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     /// <summary>
     /// Simple ViewModel for the BillDetailWindow popup.

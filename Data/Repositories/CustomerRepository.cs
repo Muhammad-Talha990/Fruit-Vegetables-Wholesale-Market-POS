@@ -1,393 +1,228 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Data.Repositories
+namespace PMC_Wholesale_POS.Data.Repositories
 {
-    /// <summary>
-    /// Data access for the Customers table.
-    /// Supports full CRUD, soft-delete, credit querying, and filtered search.
-    /// </summary>
-    /// <summary>
-    /// Data access for the Customers table (Normalized 3NF).
-    /// Supports full CRUD, soft-delete, and calculated credit balance.
-    /// </summary>
     public class CustomerRepository
     {
-        // ────────────────────────────────────────────
-        //  WRITE operations
-        // ────────────────────────────────────────────
-
-        /// <summary>Inserts a new customer record.</summary>
-        /// <exception cref="ArgumentException">Thrown when phone does not meet format requirements.</exception>
         public void Save(Customer customer)
         {
-            string phone = NormalizeAndValidatePhone(customer.PrimaryPhone);
-
             using var conn = DatabaseHelper.GetConnection();
+            using var txn = conn.BeginTransaction();
+
+            customer.CustomerId = IdGenerator.NextCustomerId(conn, txn);
+
             using var cmd = conn.CreateCommand();
+            cmd.Transaction = txn;
             cmd.CommandText = @"
-                INSERT INTO Customers (FullName, Phone, SecondaryPhone, Address, Address2, Address3, IsActive)
-                VALUES (@fullName, @phone, @secondaryPhone, @address, @address2, @address3, 1);
-                SELECT last_insert_rowid();";
-
-            cmd.Parameters.AddWithValue("@fullName",       customer.FullName);
-            cmd.Parameters.AddWithValue("@phone",          phone);
-            cmd.Parameters.AddWithValue("@secondaryPhone", (object?)customer.SecondaryPhone ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@address",  (object?)customer.Address  ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@address2", (object?)customer.Address2 ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@address3", (object?)customer.Address3 ?? DBNull.Value);
-
-            customer.CustomerId = Convert.ToInt32(cmd.ExecuteScalar());
+                INSERT INTO Customers (c_id, c_name, phone_1, phone_2, add_1, add_2, Last_Bill_id, Status, IsActive)
+                VALUES (@id, @name, @p1, @p2, @a1, @a2, @last, 'Paid', 1);";
+            cmd.Parameters.AddWithValue("@id", customer.CustomerId);
+            cmd.Parameters.AddWithValue("@name", customer.Name);
+            cmd.Parameters.AddWithValue("@p1", (object?)customer.Phone1 ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@p2", (object?)customer.Phone2 ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@a1", (object?)customer.Address1 ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@a2", (object?)customer.Address2 ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@last", (object?)customer.LastBillId ?? DBNull.Value);
+            cmd.ExecuteNonQuery();
+            txn.Commit();
         }
 
-        /// <summary>Updates an existing customer's editable fields.</summary>
-        /// <exception cref="ArgumentException">Thrown when phone does not meet format requirements.</exception>
         public void Update(Customer customer)
         {
-            string phone = NormalizeAndValidatePhone(customer.PrimaryPhone);
-
             using var conn = DatabaseHelper.GetConnection();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
                 UPDATE Customers
-                SET FullName       = @fullName,
-                    Phone          = @phone,
-                    SecondaryPhone = @secondaryPhone,
-                    Address        = @address,
-                    Address2       = @address2,
-                    Address3       = @address3
-                WHERE CustomerId = @id;";
-
-            cmd.Parameters.AddWithValue("@fullName",       customer.FullName);
-            cmd.Parameters.AddWithValue("@phone",          phone);
-            cmd.Parameters.AddWithValue("@secondaryPhone", (object?)customer.SecondaryPhone ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@address",  (object?)customer.Address  ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@address2", (object?)customer.Address2 ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@address3", (object?)customer.Address3 ?? DBNull.Value);
-            cmd.Parameters.AddWithValue("@id",       customer.CustomerId);
+                SET c_name = @name, phone_1 = @p1, phone_2 = @p2,
+                    add_1 = @a1, add_2 = @a2
+                WHERE c_id = @id;";
+            cmd.Parameters.AddWithValue("@name", customer.Name);
+            cmd.Parameters.AddWithValue("@p1", (object?)customer.Phone1 ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@p2", (object?)customer.Phone2 ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@a1", (object?)customer.Address1 ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@a2", (object?)customer.Address2 ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@id", customer.CustomerId);
             cmd.ExecuteNonQuery();
         }
 
-        /// <summary>Soft-deletes a customer by setting IsActive = 0.</summary>
-        public bool SoftDelete(int customerId)
+        public void UpdateLastBillId(string customerId, string lastBillId, double remainingCredit, SqliteConnection conn, SqliteTransaction? txn = null)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = txn;
+            cmd.CommandText = "UPDATE Customers SET Last_Bill_id = @last, Status = @status WHERE c_id = @id;";
+            cmd.Parameters.AddWithValue("@last", lastBillId);
+            cmd.Parameters.AddWithValue("@status", Customer.StatusFromCredit(remainingCredit));
+            cmd.Parameters.AddWithValue("@id", customerId);
+            cmd.ExecuteNonQuery();
+        }
+
+        public bool SoftDelete(string customerId)
         {
             using var conn = DatabaseHelper.GetConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "UPDATE Customers SET IsActive = 0 WHERE CustomerId = @id;";
+            cmd.CommandText = "UPDATE Customers SET IsActive = 0 WHERE c_id = @id;";
             cmd.Parameters.AddWithValue("@id", customerId);
             return cmd.ExecuteNonQuery() > 0;
         }
 
-        /// <summary>Reactivates a previously deactivated customer.</summary>
-        public bool Reactivate(int customerId)
+        public bool Reactivate(string customerId)
         {
             using var conn = DatabaseHelper.GetConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "UPDATE Customers SET IsActive = 1 WHERE CustomerId = @id;";
+            cmd.CommandText = "UPDATE Customers SET IsActive = 1 WHERE c_id = @id;";
             cmd.Parameters.AddWithValue("@id", customerId);
             return cmd.ExecuteNonQuery() > 0;
         }
 
-        // ────────────────────────────────────────────
-        //  READ operations
-        // ────────────────────────────────────────────
+        private const string PendingCreditSql = @"
+                   COALESCE(
+                       CASE
+                           WHEN c.Last_Bill_id GLOB 'B*' THEN (SELECT b.Credit FROM Bills b WHERE b.Bill_id = c.Last_Bill_id)
+                           WHEN c.Last_Bill_id GLOB 'P*' THEN (SELECT p.Credit FROM Bill_Payments p WHERE p.p_id = c.Last_Bill_id)
+                       END,
+                       (SELECT b.Credit FROM Bills b WHERE b.c_id = c.c_id ORDER BY b.DateTime DESC LIMIT 1),
+                       (SELECT p.Credit FROM Bill_Payments p WHERE p.c_id = c.c_id ORDER BY p.DateTime DESC LIMIT 1),
+                       0
+                   )";
 
+        /// <summary>List/search: Paid customers skip the Last_Bill_id credit lookup.</summary>
         private const string CustomerSelectSql = @"
             SELECT c.*,
-                   (SELECT COUNT(*) FROM Bills WHERE CustomerId = c.CustomerId) as BillCount,
-                   (SELECT MAX(CreatedAt) FROM Bills WHERE CustomerId = c.CustomerId) as LastVisit,
-                   (
-                       SELECT COALESCE(SUM(bill_total), 0)
-                       FROM (
-                           SELECT (SUM(bi.Quantity * bi.UnitPrice) + b.TaxAmount - b.DiscountAmount
-                               - COALESCE((SELECT SUM(bri.Quantity * bri.UnitPrice)
-                                       FROM BillReturnItems bri
-                                       JOIN BillReturns br ON bri.ReturnId = br.ReturnId
-                                       WHERE br.BillId = b.BillId), 0)) as bill_total
-                           FROM Bills b
-                           JOIN BillItems bi ON b.BillId = bi.BillId
-                           WHERE b.CustomerId = c.CustomerId AND b.Status != 'Cancelled'
-                           GROUP BY b.BillId
-                       )
-                   ) as TotalAmount,
-                   (
-                       SELECT COALESCE(SUM(bill_balance), 0)
-                       FROM (
-                           SELECT b.BillId,
-                                  CASE
-                                      WHEN (
-                                        (
-                                          (SELECT COALESCE(SUM(bi.Quantity * bi.UnitPrice), 0) FROM BillItems bi WHERE bi.BillId = b.BillId)
-                                          + COALESCE(b.TaxAmount, 0) - COALESCE(b.DiscountAmount, 0)
-                                        )
-                                        - COALESCE((SELECT COALESCE(SUM(bri.Quantity * bri.UnitPrice), 0)
-                                                    FROM BillReturnItems bri
-                                                    JOIN BillReturns br ON bri.ReturnId = br.ReturnId
-                                                    WHERE br.BillId = b.BillId), 0)
-                                        - COALESCE(b.InitialPayment, 0)
-                                        - COALESCE((SELECT SUM(Amount) FROM bill_payment WHERE BillId = b.BillId AND Type = 'payment'), 0)
-                                      ) > 0
-                                      THEN (
-                                        (
-                                          (SELECT COALESCE(SUM(bi.Quantity * bi.UnitPrice), 0) FROM BillItems bi WHERE bi.BillId = b.BillId)
-                                          + COALESCE(b.TaxAmount, 0) - COALESCE(b.DiscountAmount, 0)
-                                        )
-                                        - COALESCE((SELECT COALESCE(SUM(bri.Quantity * bri.UnitPrice), 0)
-                                                    FROM BillReturnItems bri
-                                                    JOIN BillReturns br ON bri.ReturnId = br.ReturnId
-                                                    WHERE br.BillId = b.BillId), 0)
-                                        - COALESCE(b.InitialPayment, 0)
-                                        - COALESCE((SELECT SUM(Amount) FROM bill_payment WHERE BillId = b.BillId AND Type = 'payment'), 0)
-                                      )
-                                      ELSE 0
-                                  END as bill_balance
-                           FROM Bills b
-                           WHERE b.CustomerId = c.CustomerId AND b.Status != 'Cancelled'
-                       )
-                   ) as PendingCredit
+                   CASE WHEN c.Status = 'Paid' THEN 0 ELSE " + PendingCreditSql + @" END AS PendingCredit
             FROM Customers c";
 
-        /// <summary>
-        /// Returns all customers for the management grid (includes inactive ones).
-        /// </summary>
-        public List<Customer> GetAll(bool activeOnly = false)
+        /// <summary>Single-customer reads always resolve live credit from Last_Bill_id.</summary>
+        private const string CustomerSelectAccurateSql = @"
+            SELECT c.*,
+                   " + PendingCreditSql + @" AS PendingCredit
+            FROM Customers c";
+
+        public List<Customer> GetAll(bool includeInactive = false)
         {
-            var customers = new List<Customer>();
             using var conn = DatabaseHelper.GetConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = CustomerSelectSql + " WHERE c.FullName != 'Walk-in Customer'";
-            if (activeOnly) cmd.CommandText += " AND c.IsActive = 1";
-            cmd.CommandText += " ORDER BY c.FullName ASC;";
-
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-                customers.Add(MapCustomer(reader));
-
-            return customers;
+            cmd.CommandText = includeInactive
+                ? CustomerSelectSql + " ORDER BY c.c_name;"
+                : CustomerSelectSql + " WHERE c.IsActive = 1 ORDER BY c.c_name;";
+            return ReadList(cmd);
         }
 
-        /// <summary>
-        /// Searches customers by name or phone (billing dropdown).
-        /// Includes inactive customers so cashiers see the inactive lock message.
-        /// </summary>
-        public List<Customer> Search(string query)
+        /// <summary>Outstanding dues for Credit customers only — Paid rows are skipped.</summary>
+        public double GetTotalPendingCredit()
         {
-            string normalized = NormalizePhone(query);
-            var customers = new List<Customer>();
             using var conn = DatabaseHelper.GetConnection();
             using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT COALESCE(SUM(" + PendingCreditSql + @"), 0)
+                FROM Customers c
+                WHERE c.IsActive = 1 AND c.Status = 'Credit';";
+            var result = cmd.ExecuteScalar();
+            return result is null or DBNull ? 0 : Convert.ToDouble(result);
+        }
 
-            cmd.CommandText = CustomerSelectSql + " WHERE c.FullName != 'Walk-in Customer'";
+        public List<Customer> Search(string query)
+        {
+            using var conn = DatabaseHelper.GetConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = CustomerSelectSql + @"
+                WHERE c.IsActive = 1
+                  AND (c.c_name LIKE @q OR c.phone_1 LIKE @q OR c.phone_2 LIKE @q OR c.c_id LIKE @q)
+                ORDER BY c.c_name
+                LIMIT 50;";
+            cmd.Parameters.AddWithValue("@q", $"%{query}%");
+            return ReadList(cmd);
+        }
 
-            if (!string.IsNullOrEmpty(normalized))
-            {
-                cmd.CommandText += " AND (c.FullName LIKE @nameQuery OR c.Phone LIKE @phoneQuery OR c.Phone = @exactPhone)";
-                cmd.Parameters.AddWithValue("@phoneQuery", "%" + normalized);
-                cmd.Parameters.AddWithValue("@exactPhone", normalized);
-            }
-            else
-            {
-                cmd.CommandText += " AND c.FullName LIKE @nameQuery";
-            }
-
-            cmd.CommandText += " ORDER BY c.IsActive DESC, c.FullName ASC LIMIT 10;";
-            cmd.Parameters.AddWithValue("@nameQuery", "%" + query + "%");
-
+        public Customer? GetById(string customerId)
+        {
+            using var conn = DatabaseHelper.GetConnection();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = CustomerSelectAccurateSql + " WHERE c.c_id = @id;";
+            cmd.Parameters.AddWithValue("@id", customerId);
             using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-                customers.Add(MapCustomer(reader));
-
-            return customers;
+            return reader.Read() ? Map(reader) : null;
         }
 
         public Customer? GetByPhone(string phone)
         {
-            string normalized = NormalizePhone(phone);
+            if (string.IsNullOrWhiteSpace(phone)) return null;
             using var conn = DatabaseHelper.GetConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = CustomerSelectSql + " WHERE c.Phone = @phone";
-            cmd.Parameters.AddWithValue("@phone", normalized);
-
+            cmd.CommandText = CustomerSelectAccurateSql + @"
+                WHERE c.IsActive = 1 AND (c.phone_1 = @p OR c.phone_2 = @p)
+                LIMIT 1;";
+            cmd.Parameters.AddWithValue("@p", phone.Trim());
             using var reader = cmd.ExecuteReader();
-            if (reader.Read()) return MapCustomer(reader);
-            return null;
+            return reader.Read() ? Map(reader) : null;
         }
 
-        public Customer? GetById(int id)
+        /// <summary>
+        /// Current credit from Last_Bill_id (Bills or Bill_Payments), else latest bill/payment.
+        /// </summary>
+        public double GetCurrentCredit(string customerId)
         {
+            if (string.IsNullOrWhiteSpace(customerId)) return 0;
             using var conn = DatabaseHelper.GetConnection();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = CustomerSelectSql + " WHERE c.CustomerId = @id;";
-            cmd.Parameters.AddWithValue("@id", id);
-
+            cmd.CommandText = CustomerSelectAccurateSql + " WHERE c.c_id = @id;";
+            cmd.Parameters.AddWithValue("@id", customerId);
             using var reader = cmd.ExecuteReader();
-            if (reader.Read()) return MapCustomer(reader);
-            return null;
+            if (!reader.Read()) return 0;
+            var ord = SafeOrdinal(reader, "PendingCredit");
+            if (ord < 0 || reader.IsDBNull(ord)) return 0;
+            return reader.GetDouble(ord);
         }
 
-        /// <summary>Returns total pending credit for a specific customer.</summary>
-        public double GetPendingCredit(int customerId)
+        private static List<Customer> ReadList(SqliteCommand cmd)
         {
-            using var conn = DatabaseHelper.GetConnection();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"
-                SELECT COALESCE(SUM(bill_balance), 0)
-                FROM (
-                    SELECT b.BillId,
-                           CASE
-                               WHEN (
-                                 (
-                                   (SELECT COALESCE(SUM(bi.Quantity * bi.UnitPrice), 0) FROM BillItems bi WHERE bi.BillId = b.BillId)
-                                   + COALESCE(b.TaxAmount, 0) - COALESCE(b.DiscountAmount, 0)
-                                 )
-                                 - COALESCE((SELECT COALESCE(SUM(bri.Quantity * bri.UnitPrice), 0)
-                                             FROM BillReturnItems bri
-                                             JOIN BillReturns br ON bri.ReturnId = br.ReturnId
-                                             WHERE br.BillId = b.BillId), 0)
-                                 - COALESCE(b.InitialPayment, 0)
-                                 - COALESCE((SELECT SUM(Amount) FROM bill_payment WHERE BillId = b.BillId AND Type = 'payment'), 0)
-                               ) > 0
-                               THEN (
-                                 (
-                                   (SELECT COALESCE(SUM(bi.Quantity * bi.UnitPrice), 0) FROM BillItems bi WHERE bi.BillId = b.BillId)
-                                   + COALESCE(b.TaxAmount, 0) - COALESCE(b.DiscountAmount, 0)
-                                 )
-                                 - COALESCE((SELECT COALESCE(SUM(bri.Quantity * bri.UnitPrice), 0)
-                                             FROM BillReturnItems bri
-                                             JOIN BillReturns br ON bri.ReturnId = br.ReturnId
-                                             WHERE br.BillId = b.BillId), 0)
-                                 - COALESCE(b.InitialPayment, 0)
-                                 - COALESCE((SELECT SUM(Amount) FROM bill_payment WHERE BillId = b.BillId AND Type = 'payment'), 0)
-                               )
-                               ELSE 0
-                           END as bill_balance
-                    FROM Bills b
-                    WHERE b.CustomerId = @cid AND b.Status != 'Cancelled'
-                )";
-            cmd.Parameters.AddWithValue("@cid", customerId);
-            return Convert.ToDouble(cmd.ExecuteScalar());
+            var list = new List<Customer>();
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                list.Add(Map(reader));
+            return list;
         }
 
-        // ────────────────────────────────────────────
-        //  Private helpers
-        // ────────────────────────────────────────────
-
-        // ────────────────────────────────────────────
-        //  Phone Helpers
-        // ────────────────────────────────────────────
-
-        /// <summary>
-        /// Strips all non-digit characters from a phone string.
-        /// Returns empty string for null/empty input.
-        /// </summary>
-        public string NormalizePhone(string? phone)
+        private static Customer Map(SqliteDataReader r)
         {
-            if (string.IsNullOrEmpty(phone)) return string.Empty;
-            var result = new System.Text.StringBuilder();
-            foreach (char c in phone)
-                if (char.IsDigit(c)) result.Append(c);
-            return result.ToString();
-        }
+            var creditOrd = SafeOrdinal(r, "PendingCredit");
+            var createdOrd = SafeOrdinal(r, "CreatedAt");
+            var statusOrd = SafeOrdinal(r, "Status");
+            DateTime created = DateTime.Now;
+            if (createdOrd >= 0 && !r.IsDBNull(createdOrd))
+                DateTime.TryParse(r.GetString(createdOrd), out created);
 
-        /// <summary>
-        /// Normalizes AND validates phone. Throws ArgumentException if invalid.
-        /// Rules: exactly 11 digits, must start with '0'.
-        /// </summary>
-        public string NormalizeAndValidatePhone(string? phone)
-        {
-            string digits = NormalizePhone(phone);
+            double pending = creditOrd >= 0 && !r.IsDBNull(creditOrd) ? r.GetDouble(creditOrd) : 0;
+            string status = statusOrd >= 0 && !r.IsDBNull(statusOrd)
+                ? r.GetString(statusOrd)
+                : Customer.StatusFromCredit(pending);
+            if (string.IsNullOrWhiteSpace(status))
+                status = Customer.StatusFromCredit(pending);
 
-            if (digits.Length == 0)
-                throw new ArgumentException("Phone number is required.");
-
-            if (digits.Length != 11)
-                throw new ArgumentException($"Phone number must be exactly 11 digits (e.g. 03001234567). Entered {digits.Length} digit(s).");
-
-            if (digits[0] != '0')
-                throw new ArgumentException("Phone number must start with '0' (e.g. 03001234567).");
-
-            return digits;
-        }
-
-        /// <summary>
-        /// Validates a phone string and returns (isValid, errorMessage).
-        /// Does NOT throw — suitable for UI pre-validation.
-        /// </summary>
-        public (bool IsValid, string Error) TryValidatePhone(string? phone)
-        {
-            try
+            return new Customer
             {
-                NormalizeAndValidatePhone(phone);
-                return (true, string.Empty);
-            }
-            catch (ArgumentException ex)
-            {
-                return (false, ex.Message);
-            }
-        }
-
-        /// <summary>
-        /// Finds an existing active customer by phone, or creates a minimal walk-in
-        /// customer record if none exists. Used by the billing flow to ensure
-        /// every bill has a CustomerId — even walk-in sales.
-        /// </summary>
-        /// <param name="phone">Must be a valid 11-digit phone number starting with '0'.</param>
-        /// <returns>The found or newly-created Customer.</returns>
-        public Customer GetOrCreateWalkIn(string phone)
-        {
-            string normalized = NormalizeAndValidatePhone(phone);
-
-            // Try to find existing customer
-            var existing = GetByPhone(normalized);
-            if (existing != null)
-                return existing;
-
-            // Create a minimal walk-in record
-            var walkIn = new Customer
-            {
-                FullName = "Walk-in Customer",
-                PrimaryPhone = normalized
+                CustomerId = r.GetString(r.GetOrdinal("c_id")),
+                Name = r.GetString(r.GetOrdinal("c_name")),
+                Phone1 = r.IsDBNull(r.GetOrdinal("phone_1")) ? null : r.GetString(r.GetOrdinal("phone_1")),
+                Phone2 = r.IsDBNull(r.GetOrdinal("phone_2")) ? null : r.GetString(r.GetOrdinal("phone_2")),
+                Address1 = r.IsDBNull(r.GetOrdinal("add_1")) ? null : r.GetString(r.GetOrdinal("add_1")),
+                Address2 = r.IsDBNull(r.GetOrdinal("add_2")) ? null : r.GetString(r.GetOrdinal("add_2")),
+                LastBillId = r.IsDBNull(r.GetOrdinal("Last_Bill_id")) ? null : r.GetString(r.GetOrdinal("Last_Bill_id")),
+                IsActive = r.GetInt32(r.GetOrdinal("IsActive")) == 1,
+                CreatedAt = created,
+                PendingCredit = pending,
+                Status = status
             };
-            Save(walkIn);
-
-            AppLogger.Info($"Walk-in customer auto-created for phone {normalized}. CustomerId={walkIn.CustomerId}");
-            return walkIn;
         }
 
-        private Customer MapCustomer(SqliteDataReader reader)
+        private static int SafeOrdinal(SqliteDataReader r, string name)
         {
-            var customer = new Customer
-            {
-                CustomerId    = reader.GetInt32(reader.GetOrdinal("CustomerId")),
-                FullName      = reader.GetString(reader.GetOrdinal("FullName")),
-                Phone         = reader.GetString(reader.GetOrdinal("Phone")),
-                Address       = reader.IsDBNull(reader.GetOrdinal("Address")) ? null : reader.GetString(reader.GetOrdinal("Address")),
-                IsActive      = reader.GetInt32(reader.GetOrdinal("IsActive")) != 0,
-                CreatedAt     = reader.GetDateTime(reader.GetOrdinal("CreatedAt")),
-                BillCount     = reader.GetInt32(reader.GetOrdinal("BillCount")),
-                TotalAmount   = reader.GetDouble(reader.GetOrdinal("TotalAmount")),
-                PendingCredit = reader.GetDouble(reader.GetOrdinal("PendingCredit")),
-                LastVisitDate = reader.IsDBNull(reader.GetOrdinal("LastVisit")) ? null : reader.GetDateTime(reader.GetOrdinal("LastVisit"))
-            };
-            if (reader.HasColumn("SecondaryPhone")) customer.SecondaryPhone = reader.IsDBNull(reader.GetOrdinal("SecondaryPhone")) ? null : reader.GetString(reader.GetOrdinal("SecondaryPhone"));
-            if (reader.HasColumn("Address2")) customer.Address2 = reader.IsDBNull(reader.GetOrdinal("Address2")) ? null : reader.GetString(reader.GetOrdinal("Address2"));
-            if (reader.HasColumn("Address3")) customer.Address3 = reader.IsDBNull(reader.GetOrdinal("Address3")) ? null : reader.GetString(reader.GetOrdinal("Address3"));
-            return customer;
-        }
-    }
-
-    // Keep extension class in the same namespace (was already here)
-    public static class SqliteExtensions
-    {
-        public static bool HasColumn(this SqliteDataReader reader, string columnName)
-        {
-            for (int i = 0; i < reader.FieldCount; i++)
-                if (reader.GetName(i).Equals(columnName, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            return false;
+            for (int i = 0; i < r.FieldCount; i++)
+                if (string.Equals(r.GetName(i), name, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            return -1;
         }
     }
 }

@@ -1,12 +1,12 @@
 using System;
 using System.Linq;
 using Microsoft.Data.Sqlite;
-using FruitVegetableMarketPOS.Data;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
-using FruitVegetableMarketPOS.Data.Repositories; // Fixed namespace
+using PMC_Wholesale_POS.Data;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
+using PMC_Wholesale_POS.Data.Repositories; // Fixed namespace
 
-namespace FruitVegetableMarketPOS.Services
+namespace PMC_Wholesale_POS.Services
 {
     /// <summary>
     /// Authentication service using raw SQL against the User table.

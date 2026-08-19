@@ -1,6 +1,6 @@
 using System;
 
-namespace FruitVegetableMarketPOS.Exceptions
+namespace PMC_Wholesale_POS.Exceptions
 {
     /// <summary>
     /// Custom exception for business rule violations in the POS system.

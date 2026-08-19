@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using Microsoft.Data.Sqlite;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Data.Repositories
+namespace PMC_Wholesale_POS.Data.Repositories
 {
     /// <summary>
     /// Daily menu storage: one SQLite table per business date (DailyMenu_yyyyMMdd)
@@ -30,9 +30,9 @@ namespace FruitVegetableMarketPOS.Data.Repositories
             DailyMenuTableHelper.EnsureNoteColumn(conn, table);
             cmd.CommandText = $@"
                 SELECT d.DailySelectionId, @date AS BusinessDate, d.ItemId, d.IsAvailable, d.Note,
-                       i.Description AS ItemDescription, i.NameUrdu AS ItemNameUrdu
+                       i.Item_Name AS ItemDescription, i.NameUrdu AS ItemNameUrdu
                 FROM [{table}] d
-                JOIN Items i ON i.ItemId = d.ItemId
+                JOIN Items i ON i.Item_id = d.ItemId
                 WHERE i.IsActive = 1
                 ORDER BY d.DailySelectionId;";
             cmd.Parameters.AddWithValue("@date", DailyMenuTableHelper.NormalizeBusinessDate(businessDate));
@@ -62,25 +62,13 @@ namespace FruitVegetableMarketPOS.Data.Repositories
                 SELECT
                     @date AS BusinessDate,
                     d.ItemId,
-                    i.Description AS ItemDescription,
-                    t.TypeName AS Type,
-                    COALESCE((
-                        SELECT SUM(bi.Quantity)
-                        FROM BillItems bi
-                        INNER JOIN Bills b ON b.BillId = bi.BillId
-                        WHERE bi.ItemId = d.ItemId
-                          AND (
-                                bi.TypeId = t.TypeId
-                                OR (bi.TypeId IS NULL AND t.SortOrder = 1)
-                              )
-                          AND IFNULL(b.Status, '') != 'Cancelled'
-                          AND date(datetime(b.CreatedAt, 'localtime')) = @date
-                    ), 0) AS Sale
+                    i.Item_Name AS ItemDescription,
+                    'Default' AS Type,
+                    0 AS Sale
                 FROM [{table}] d
-                JOIN Items i ON i.ItemId = d.ItemId
-                JOIN ItemTypes t ON t.ItemId = d.ItemId AND t.IsActive = 1
+                JOIN Items i ON i.Item_id = d.ItemId
                 WHERE i.IsActive = 1
-                ORDER BY i.Description, t.SortOrder, t.TypeId;";
+                ORDER BY i.Item_Name;";
             cmd.Parameters.AddWithValue("@date", date);
 
             using var reader = cmd.ExecuteReader();

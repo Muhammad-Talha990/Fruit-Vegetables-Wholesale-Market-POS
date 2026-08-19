@@ -1,4 +1,4 @@
-# Quick launch — Fruit & Vegetable Market POS
+# Quick launch — PMC_Wholesale_POS
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
-dotnet run --project .\FruitVegetableMarketPOS.csproj
+dotnet run --project .\PMC_Wholesale_POS.csproj

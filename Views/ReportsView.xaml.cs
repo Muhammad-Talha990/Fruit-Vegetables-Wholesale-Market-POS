@@ -1,6 +1,6 @@
 using System.Windows.Controls;
 
-namespace FruitVegetableMarketPOS.Views
+namespace PMC_Wholesale_POS.Views
 {
     public partial class ReportsView : UserControl
     {
@@ -16,7 +16,7 @@ namespace FruitVegetableMarketPOS.Views
             PanelAudit.Visibility = System.Windows.Visibility.Collapsed;
             PanelProducts.Visibility = System.Windows.Visibility.Collapsed;
             if (DataContext is ViewModels.ReportsViewModel vm &&
-                (vm.ShowDailyItemGrid || vm.ShowDailyClosingPanel || vm.ShowDailySaleQtyGrid))
+                (vm.ShowDailyItemGrid || vm.ShowDailySaleQtyGrid))
             {
                 // Keep special report panels driven by VM visibility flags.
             }

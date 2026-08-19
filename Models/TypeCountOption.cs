@@ -1,4 +1,4 @@
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     /// <summary>Dropdown option for how many types (qism) to set — 1…10.</summary>
     public class TypeCountOption

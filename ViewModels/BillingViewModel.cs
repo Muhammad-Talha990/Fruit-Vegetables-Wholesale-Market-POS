@@ -6,12 +6,12 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Input;
 using System.Threading.Tasks;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
-using FruitVegetableMarketPOS.Services;
-using FruitVegetableMarketPOS.Data.Repositories;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
+using PMC_Wholesale_POS.Services;
+using PMC_Wholesale_POS.Data.Repositories;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     [SupportedOSPlatform("windows")]
     public class BillingViewModel : BaseViewModel
@@ -67,8 +67,24 @@ namespace FruitVegetableMarketPOS.ViewModels
         public ObservableCollection<CartItem> CartItems => SelectedTab?.CartItems ?? new();
         public string DiscountText { get => SelectedTab?.DiscountText ?? "0"; set { if (SelectedTab != null) { SelectedTab.DiscountText = value; RecalculateTotal(); OnPropertyChanged(); } } }
         public string TaxText { get => SelectedTab?.TaxText ?? "0"; set { if (SelectedTab != null) { SelectedTab.TaxText = value; RecalculateTotal(); OnPropertyChanged(); } } }
-        public string CashReceivedText { get => SelectedTab?.CashReceivedText ?? "0"; set { if (SelectedTab != null) { if (!IsCashPayment && HasSelectedCustomer && double.TryParse(value, out var v) && v > GrandTotal + 0.001) { SelectedTab.CashReceivedText = GrandTotal.ToString("F2"); } else { SelectedTab.CashReceivedText = value; } CalculateChange(); OnPropertyChanged(); } } }
+        public string CashReceivedText
+        {
+            get => SelectedTab?.CashReceivedText ?? "0";
+            set
+            {
+                if (SelectedTab == null) return;
+                if (!IsCashPayment && IsRegisteredCustomerSelected &&
+                    double.TryParse(value, out var v) && v > CombinedBanam + 0.001)
+                    SelectedTab.CashReceivedText = CombinedBanam.ToString("F2");
+                else
+                    SelectedTab.CashReceivedText = value;
+                CalculateChange();
+                OnPropertyChanged();
+            }
+        }
         public string InvoiceNumber { get => SelectedTab?.InvoiceNumber ?? "00000"; set { if (SelectedTab != null) { SelectedTab.InvoiceNumber = value; OnPropertyChanged(); } } }
+        public bool IsEditingBill => !string.IsNullOrWhiteSpace(SelectedTab?.EditingBillId);
+        public string CompleteSaleButtonText => IsEditingBill ? "Update Bill" : "Place Order";
 
         // History Preview & Payment
         public Bill? PreviewHistoryBill => SelectedTab?.PreviewHistoryBill;
@@ -106,8 +122,19 @@ namespace FruitVegetableMarketPOS.ViewModels
             get => SelectedTab?.PendingCreditAmount ?? 0;
             set { if (SelectedTab != null) { SelectedTab.PendingCreditAmount = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasPendingCredit)); OnPropertyChanged(nameof(PendingCreditDisplay)); } }
         }
-        public bool HasPendingCredit => PendingCreditAmount > 0 && HasSelectedCustomer && !IsWalkIn;
+        public bool HasPendingCredit => PendingCreditAmount > 0 && IsRegisteredCustomerSelected;
         public string PendingCreditDisplay => $"⚠ This customer has Rs. {PendingCreditAmount:N0} pending.";
+
+        // ── Credit breakdown (سابقہ بنام / تازہ بنام / وصولی) ──
+        public bool ShowCreditBreakdown => IsRegisteredCustomerSelected;
+        public double SabqaBanam => IsRegisteredCustomerSelected ? PendingCreditAmount : 0;
+        public double TazaBanam => GrandTotal;
+        public double CombinedBanam => SabqaBanam + TazaBanam;
+        public double TotalPendingAmount => Math.Max(0, CombinedBanam - PreviewCashReceived);
+        public string SabqaBanamDisplay => SabqaBanam.ToString("N0");
+        public string TazaBanamDisplay => TazaBanam.ToString("N0");
+        public string CombinedBanamDisplay => CombinedBanam.ToString("N0");
+        public string TotalPendingDisplay => TotalPendingAmount.ToString("N0");
 
 
         public string CustomerSearchQuery
@@ -139,6 +166,21 @@ namespace FruitVegetableMarketPOS.ViewModels
         public string NewCustomerAddress { get; set; } = "";
         public string NewCustomerAddress2 { get; set; } = "";
         public string NewCustomerAddress3 { get; set; } = "";
+        private bool _newCustomerHasPreviousDues;
+        public bool NewCustomerHasPreviousDues
+        {
+            get => _newCustomerHasPreviousDues;
+            set
+            {
+                if (SetProperty(ref _newCustomerHasPreviousDues, value))
+                {
+                    OnPropertyChanged(nameof(ShowNewCustomerOpeningBalanceFields));
+                }
+            }
+        }
+        public bool ShowNewCustomerOpeningBalanceFields => NewCustomerHasPreviousDues;
+        public string NewCustomerOpeningBalanceAmount { get; set; } = "";
+        public string NewCustomerOpeningBalanceNote { get; set; } = "";
         public string RegistrationErrorMessage { get; set; } = "";
 
         public ObservableCollection<Item> ItemList { get; set; } = new();
@@ -151,6 +193,7 @@ namespace FruitVegetableMarketPOS.ViewModels
         public ObservableCollection<ItemType> AvailableTypesForPicker { get; } = new();
         public ObservableCollection<TypeQtyRow> TypeQtyRows { get; } = new();
         public ObservableCollection<Item> AllMasterItems { get; } = new();
+        public ObservableCollection<Item> FilteredMasterItems { get; } = new();
         public ObservableCollection<PreviousDayMenuItem> PreviousDayMenuItems { get; } = new();
 
 
@@ -275,6 +318,38 @@ namespace FruitVegetableMarketPOS.ViewModels
                 if (!SetProperty(ref _dailySetupItemIdText, value)) return;
                 if (_syncingDailySetup) return;
                 SyncDailySetupFromId(value);
+            }
+        }
+
+        private string _masterItemSearchText = string.Empty;
+        /// <summary>Text typed into the Master Item dropdown to search/filter items.</summary>
+        public string MasterItemSearchText
+        {
+            get => _masterItemSearchText;
+            set
+            {
+                if (SetProperty(ref _masterItemSearchText, value ?? string.Empty))
+                {
+                    if (!_syncingDailySetup)
+                    {
+                        FilterMasterItems(_masterItemSearchText);
+                        IsDailySetupDropDownOpen = !string.IsNullOrWhiteSpace(_masterItemSearchText);
+                    }
+                }
+            }
+        }
+
+        private bool _isDailySetupDropDownOpen;
+        public bool IsDailySetupDropDownOpen
+        {
+            get => _isDailySetupDropDownOpen;
+            set
+            {
+                if (_isDailySetupDropDownOpen != value)
+                {
+                    _isDailySetupDropDownOpen = value;
+                    OnPropertyChanged(nameof(IsDailySetupDropDownOpen));
+                }
             }
         }
 
@@ -489,8 +564,6 @@ namespace FruitVegetableMarketPOS.ViewModels
         public double StatTotalSales { get => _statTotalSales; set => SetProperty(ref _statTotalSales, value); }
         private int _statSaleCount;
         public int StatSaleCount { get => _statSaleCount; set => SetProperty(ref _statSaleCount, value); }
-        private double _statReturns;
-        public double StatReturns { get => _statReturns; set => SetProperty(ref _statReturns, value); }
         private double _statCredit;
         public double StatCredit { get => _statCredit; set => SetProperty(ref _statCredit, value); }
         private double _statRecoveredCredit;
@@ -520,13 +593,13 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             get
             {
-                if (!IsCashPayment && IsWalkIn) return false; // walk-in online: no amount shown
-                if (!IsCashPayment && HasSelectedCustomer)
+                if (!IsRegisteredCustomerSelected) return false;
+                if (!IsCashPayment)
                 {
                     double.TryParse(CashReceivedText, out var onlineAmt);
-                    return onlineAmt < GrandTotal - 0.01; // only show due amount
+                    return onlineAmt < CombinedBanam - 0.01;
                 }
-                return !IsChangeNegative || HasSelectedCustomer;
+                return ChangeAmount < -0.01 || ChangeAmount > 0.01;
             }
         }
         
@@ -534,16 +607,16 @@ namespace FruitVegetableMarketPOS.ViewModels
         { 
             get 
             {
-                if (!IsCashPayment && IsWalkIn) return "EXACT PAYMENT";
-                if (!IsCashPayment && HasSelectedCustomer)
+                if (!IsRegisteredCustomerSelected) return string.Empty;
+                if (!IsCashPayment)
                 {
                     double.TryParse(CashReceivedText, out var onlineAmt);
-                    if (onlineAmt < GrandTotal - 0.01) return "DUE AMOUNT";
-                    return "EXACT PAYMENT";
+                    if (onlineAmt < CombinedBanam - 0.01) return "کل بنام · Total Pending";
+                    return "ادائیگی مکمل";
                 }
-                if (IsChangeNegative && IsWalkIn) return "INSUFFICIENT CASH";
-                if (IsChangeNegative && HasSelectedCustomer) return "DUE AMOUNT";
-                return "RETURN AMOUNT";
+                if (ChangeAmount < -0.01) return "کل بنام · Total Pending";
+                if (ChangeAmount > 0.01) return "واپسی · Wapsi";
+                return "ادائیگی مکمل";
             }
         }
 
@@ -551,26 +624,21 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             get
             {
-                if (!IsCashPayment && IsWalkIn) return "#22C55E";
-                if (!IsCashPayment && HasSelectedCustomer)
-                {
-                    double.TryParse(CashReceivedText, out var onlineAmt);
-                    if (onlineAmt < GrandTotal - 0.01) return "#EF4444"; // Red for due
-                    return "#22C55E"; // Green for exact
-                }
-                if (IsChangeNegative) return "#EF4444";
-                return "#3B82F6";
+                if (!IsRegisteredCustomerSelected) return "#6B7280";
+                if (ChangeAmount < -0.01) return "#EF4444";
+                if (ChangeAmount > 0.01) return "#3B82F6";
+                return "#22C55E";
             }
         }
 
-        public bool IsAmountEditable => IsCashPayment || (!IsCashPayment && !IsWalkIn);
+        public bool IsAmountEditable => IsRegisteredCustomerSelected;
 
         // ── Preview-specific computed properties ──
         public double PreviewCashReceived { get { double.TryParse(CashReceivedText, out var v); return v; } }
         public double PreviewChange => Math.Max(0, ChangeAmount);
-        public bool PreviewHasDue => !IsWalkIn && HasSelectedCustomer && PreviewCashReceived < GrandTotal - 0.01;
-        public double PreviewPaidAmount => Math.Min(PreviewCashReceived, GrandTotal);
-        public double PreviewDueAmount => Math.Max(0, GrandTotal - PreviewCashReceived);
+        public bool PreviewHasDue => IsRegisteredCustomerSelected && PreviewCashReceived < CombinedBanam - 0.01;
+        public double PreviewPaidAmount => Math.Min(PreviewCashReceived, CombinedBanam);
+        public double PreviewDueAmount => TotalPendingAmount;
         public bool PreviewShowTax => TaxAmount > 0;
         public bool PreviewHasCashReceived => PreviewCashReceived > 0 || IsCashPayment;
 
@@ -606,24 +674,13 @@ namespace FruitVegetableMarketPOS.ViewModels
         public string StoreAddress => "I-11/4 Islamabad";
         public string StorePhone => "0345 5113044";
         public string CashierName => _authService.CurrentUser?.FullName ?? "Cashier";
-        public string CustomerDisplayName => SelectedCustomer?.FullName ?? "Walk-in";
+        public string CustomerDisplayName => SelectedCustomer?.FullName ?? "—";
 
         private string _walkInPhoneInput = string.Empty;
         public string WalkInPhoneInput
         {
             get => _walkInPhoneInput;
-            set
-            {
-                if (SetProperty(ref _walkInPhoneInput, value))
-                {
-                    OnPropertyChanged(nameof(IsWalkInPhoneValid));
-                    (CompleteSaleCommand as RelayCommand)?.RaiseCanExecuteChanged();
-                    if (IsWalkInPhoneValid && _walkInPhoneInput.Length == 11)
-                    {
-                        TrySelectWalkInCustomer(_walkInPhoneInput);
-                    }
-                }
-            }
+            set => SetProperty(ref _walkInPhoneInput, value);
         }
 
         private static bool IsValidPkPhone(string? phone) =>
@@ -692,10 +749,7 @@ namespace FruitVegetableMarketPOS.ViewModels
                     OnPropertyChanged(nameof(IsAmountEditable));
                     OnPropertyChanged(nameof(PreviewPaymentMethodText));
                     if (!IsCashPayment)
-                    {
-                        // Online: auto-set received = grand total
-                        CashReceivedText = GrandTotal.ToString("F2");
-                    }
+                        CashReceivedText = CombinedBanam.ToString("F2");
                     else
                     {
                         // Cash: clear sub-method and focus the amount field
@@ -789,10 +843,15 @@ namespace FruitVegetableMarketPOS.ViewModels
         public ICommand DecrementQuantityCommand { get; }
         public ICommand IncrementTypeQtyCommand { get; }
         public ICommand DecrementTypeQtyCommand { get; }
+        public ICommand SelectMasterItemCommand { get; }
+        public ICommand SelectFirstMatchingMasterItemCommand { get; }
+        public ICommand ToggleDailySetupDropDownCommand { get; }
         public ICommand AddDailyItemCommand { get; }
         public ICommand ClearDailySetupCommand { get; }
         public ICommand RefreshTodayProductsCommand { get; }
         public ICommand CloseTypePickerCommand { get; }
+        public ICommand AddPriceQtyRowCommand { get; }
+        public ICommand RemovePriceQtyRowCommand { get; }
         public ICommand CloseQuantityPickerCommand { get; }
         public ICommand ShowContinuePreviousCommand { get; }
         public ICommand NewDayRefreshCommand { get; }
@@ -842,7 +901,7 @@ namespace FruitVegetableMarketPOS.ViewModels
             RemoveFromCartCommand = new RelayCommand(_ => RemoveFromCart());
             IncreaseQuantityCommand = new RelayCommand(_ => IncreaseQuantity());
             DecreaseQuantityCommand = new RelayCommand(_ => DecreaseQuantity());
-            CompleteSaleCommand = new RelayCommand(_ => CompleteSale());
+            CompleteSaleCommand = new RelayCommand(_ => CompleteSale(), _ => CanCompleteSale());
             ClearCartCommand = new RelayCommand(_ => ClearCart());
             AddTabCommand = new RelayCommand(_ => AddNewTab());
             SelectTabCommand = new RelayCommand(obj =>
@@ -903,6 +962,48 @@ namespace FruitVegetableMarketPOS.ViewModels
             DecrementQuantityCommand = new RelayCommand(_ => AdjustPickerQuantity(-1));
             IncrementTypeQtyCommand = new RelayCommand(obj => AdjustTypeQty(obj as TypeQtyRow, 1));
             DecrementTypeQtyCommand = new RelayCommand(obj => AdjustTypeQty(obj as TypeQtyRow, -1));
+            SelectMasterItemCommand = new RelayCommand(param =>
+            {
+                if (param is Item item)
+                {
+                    _syncingDailySetup = true;
+                    try
+                    {
+                        _dailySetupSelectedItem = item;
+                        _dailySetupItemIdText = item.PosCode;
+                        _masterItemSearchText = item.DisplayLabel;
+                        OnPropertyChanged(nameof(DailySetupSelectedItem));
+                        OnPropertyChanged(nameof(DailySetupItemIdText));
+                        OnPropertyChanged(nameof(MasterItemSearchText));
+                        IsDailySetupDropDownOpen = false;
+                        FilterMasterItems(string.Empty);
+                    }
+                    finally
+                    {
+                        _syncingDailySetup = false;
+                    }
+                }
+            });
+            SelectFirstMatchingMasterItemCommand = new RelayCommand(_ =>
+            {
+                var first = FilteredMasterItems.FirstOrDefault();
+                if (first != null)
+                {
+                    SelectMasterItemCommand.Execute(first);
+                }
+            });
+            ToggleDailySetupDropDownCommand = new RelayCommand(_ =>
+            {
+                if (!IsDailySetupDropDownOpen)
+                {
+                    FilterMasterItems(MasterItemSearchText);
+                    IsDailySetupDropDownOpen = true;
+                }
+                else
+                {
+                    IsDailySetupDropDownOpen = false;
+                }
+            });
             AddDailyItemCommand = new RelayCommand(_ => AddDailyItem());
             ClearDailySetupCommand = new RelayCommand(_ => ClearDailySetup());
             RefreshTodayProductsCommand = new RelayCommand(_ => RefreshTodayProducts());
@@ -911,6 +1012,17 @@ namespace FruitVegetableMarketPOS.ViewModels
                 IsTypePickerOpen = false;
                 TypeQtyRows.Clear();
                 _pendingScanItem = null;
+            });
+            AddPriceQtyRowCommand = new RelayCommand(_ =>
+            {
+                TypeQtyRows.Add(new TypeQtyRow { ItemDisplayName = SelectedPosProduct?.Name ?? string.Empty });
+            });
+            RemovePriceQtyRowCommand = new RelayCommand(obj =>
+            {
+                if (obj is TypeQtyRow row)
+                    TypeQtyRows.Remove(row);
+                if (TypeQtyRows.Count == 0)
+                    TypeQtyRows.Add(new TypeQtyRow { ItemDisplayName = SelectedPosProduct?.Name ?? string.Empty });
             });
             CloseQuantityPickerCommand = new RelayCommand(_ => { IsQuantityPickerOpen = false; _pendingScanItem = null; });
             ShowContinuePreviousCommand = new RelayCommand(_ => ShowContinuePrevious());
@@ -931,6 +1043,7 @@ namespace FruitVegetableMarketPOS.ViewModels
             {
                 LoadDashboardStats();
                 RefreshSelectedCustomerCredit();
+                LoadActiveAccounts();
             });
         }
 
@@ -939,16 +1052,28 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             try
             {
-                if (SelectedCustomer == null || IsWalkIn)
+                if (!IsRegisteredCustomerSelected)
                 {
                     PendingCreditAmount = 0;
+                    NotifyCreditBreakdown();
                     return;
                 }
 
-                PendingCreditAmount = _customerService.GetPendingCredit(SelectedCustomer.CustomerId);
+                if (IsEditingBill)
+                {
+                    PendingCreditAmount = SelectedTab!.FrozenPreviousBalance;
+                    OnPropertyChanged(nameof(PendingCreditAmount));
+                    OnPropertyChanged(nameof(HasPendingCredit));
+                    OnPropertyChanged(nameof(PendingCreditDisplay));
+                    NotifyCreditBreakdown();
+                    return;
+                }
+
+                PendingCreditAmount = _customerService.GetPendingCredit(SelectedCustomer!.CustomerId);
                 OnPropertyChanged(nameof(PendingCreditAmount));
                 OnPropertyChanged(nameof(HasPendingCredit));
                 OnPropertyChanged(nameof(PendingCreditDisplay));
+                NotifyCreditBreakdown();
             }
             catch (Exception ex)
             {
@@ -994,7 +1119,6 @@ namespace FruitVegetableMarketPOS.ViewModels
             LoadProducts();
             LoadActiveAccounts();
             LoadPosData();
-            RebuildDailyTypePriceRows();
             _isWarmedUp = true;
         }
 
@@ -1034,10 +1158,11 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             try
             {
-                var accounts = _accountService.GetActiveAccounts();
+                var accounts = _accountService.GetOnlinePaymentAccounts();
+                var previousId = SelectedAccount?.Id;
                 ActiveAccounts = new ObservableCollection<Account>(accounts);
-                if (ActiveAccounts.Any())
-                    SelectedAccount = ActiveAccounts.First();
+                SelectedAccount = ActiveAccounts.FirstOrDefault(a => a.Id == previousId)
+                                  ?? ActiveAccounts.FirstOrDefault();
             }
             catch (Exception ex)
             {
@@ -1182,13 +1307,46 @@ namespace FruitVegetableMarketPOS.ViewModels
         private void LoadAllMasterItemsForSetup()
         {
             AllMasterItems.Clear();
+            var todayItemIds = new HashSet<int>(
+                _dailySelection.GetVisibleForToday().Select(s => s.ItemId));
+
             foreach (var item in _itemService.GetActiveItems()
+                         .Where(i => !todayItemIds.Contains(i.Id))
                          .OrderBy(i => int.TryParse(i.PosCode, out var n) ? n : int.MaxValue)
                          .ThenBy(i => i.Description))
+            {
                 AllMasterItems.Add(item);
+            }
+
+            FilterMasterItems(MasterItemSearchText);
         }
 
-        /// <summary>When user types item ID (1,2,3…), fill the name dropdown — clear if ID not found.</summary>
+        private void FilterMasterItems(string? query)
+        {
+            FilteredMasterItems.Clear();
+            var q = (query ?? string.Empty).Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(q))
+            {
+                foreach (var item in AllMasterItems)
+                    FilteredMasterItems.Add(item);
+                return;
+            }
+
+            foreach (var item in AllMasterItems)
+            {
+                var desc = (item.Description ?? string.Empty).ToLowerInvariant();
+                var urdu = (item.NameUrdu ?? string.Empty).ToLowerInvariant();
+                var code = (item.PosCode ?? string.Empty).ToLowerInvariant();
+                var label = (item.DisplayLabel ?? string.Empty).ToLowerInvariant();
+
+                if (desc.Contains(q) || urdu.Contains(q) || code.Contains(q) || label.Contains(q))
+                {
+                    FilteredMasterItems.Add(item);
+                }
+            }
+        }
+
+        /// <summary>When user types item ID (1,2,3…), fill the name dropdown — clear if ID not found or already on today's menu.</summary>
         private void SyncDailySetupFromId(string? code)
         {
             Item? matched = null;
@@ -1198,22 +1356,24 @@ namespace FruitVegetableMarketPOS.ViewModels
                 code = (code ?? string.Empty).Trim();
                 if (!string.IsNullOrEmpty(code))
                 {
-                    // Match by POS code (barcode) first — e.g. "5" → Grapes — not raw DB ItemId.
-                    var item = _itemService.GetItemByBarcode(code);
-                    if (item != null && item.IsActive)
-                        matched = AllMasterItems.FirstOrDefault(i => i.Id == item.Id) ?? item;
+                    // Only match items in AllMasterItems (which excludes items already selected for today)
+                    matched = AllMasterItems.FirstOrDefault(i =>
+                        string.Equals(i.PosCode, code, StringComparison.OrdinalIgnoreCase) ||
+                        i.Id.ToString() == code ||
+                        string.Equals(i.Barcode, code, StringComparison.OrdinalIgnoreCase));
                 }
 
-                // Always sync dropdown: show match, or clear when ID is empty/invalid
+                // Always sync dropdown: show match, or clear when ID is empty, invalid, or already on today's menu
                 _dailySetupSelectedItem = matched;
+                _masterItemSearchText = matched?.DisplayLabel ?? string.Empty;
                 OnPropertyChanged(nameof(DailySetupSelectedItem));
+                OnPropertyChanged(nameof(MasterItemSearchText));
+                FilterMasterItems(string.Empty);
             }
             finally
             {
                 _syncingDailySetup = false;
             }
-
-            PrefillDailyTypeRowsFromItem(matched);
         }
 
         /// <summary>When user picks a name, fill the item ID box.</summary>
@@ -1223,14 +1383,15 @@ namespace FruitVegetableMarketPOS.ViewModels
             try
             {
                 _dailySetupItemIdText = item == null ? string.Empty : item.PosCode;
+                _masterItemSearchText = item?.DisplayLabel ?? string.Empty;
                 OnPropertyChanged(nameof(DailySetupItemIdText));
+                OnPropertyChanged(nameof(MasterItemSearchText));
+                FilterMasterItems(string.Empty);
             }
             finally
             {
                 _syncingDailySetup = false;
             }
-
-            PrefillDailyTypeRowsFromItem(item);
         }
 
         private void PrefillDailyTypeRowsFromItem(Item? item)
@@ -1285,14 +1446,10 @@ namespace FruitVegetableMarketPOS.ViewModels
             _allTodayProducts.Clear();
             foreach (var sel in _dailySelection.GetVisibleForToday())
             {
-                var item = _itemService.GetItemWithTypes(sel.ItemId);
+                var item = _itemService.GetItemById(sel.ItemId);
                 if (item == null || !item.IsActive) continue;
 
-                var types = item.Types.OrderBy(t => t.SortOrder).ToList();
-                var defaultType = types.FirstOrDefault();
-                var typeNames = string.Join(" ", types.Select(t => t.TypeName));
-
-                _allTodayProducts.Add(new PosProductCard
+                var card = new PosProductCard
                 {
                     Selection = sel,
                     ItemId = item.Id,
@@ -1300,11 +1457,13 @@ namespace FruitVegetableMarketPOS.ViewModels
                     NameUrdu = item.NameUrdu,
                     Unit = "piece",
                     CategoryId = item.CategoryId,
-                    DisplayPrice = defaultType?.Price ?? 0,
+                    ImagePath = item.ImagePath,
                     Barcode = item.Barcode,
                     IsAvailable = sel.IsAvailable,
-                    SearchText = $"{item.Description} {item.NameUrdu} {item.Barcode} {item.Id} {typeNames}".ToLowerInvariant()
-                });
+                    SearchText = $"{item.Description} {item.NameUrdu} {item.Barcode} {item.Id}".ToLowerInvariant()
+                };
+                card.ReloadPhoto();
+                _allTodayProducts.Add(card);
             }
 
             ApplyProductFilters();
@@ -1346,6 +1505,9 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             if (param is not PosProductCard card) return;
 
+            if (!EnsureCustomerSelectedForFirstCartItem())
+                return;
+
             if (IsBillingLocked)
             {
                 ShowPopupError($"{InactiveCustomerMessageEn}\n{InactiveCustomerMessageUr}");
@@ -1359,33 +1521,25 @@ namespace FruitVegetableMarketPOS.ViewModels
             }
 
             SelectedPosProduct = card;
-            _pendingScanItem = null;
+            _pendingScanItem = _itemService.GetItemById(card.ItemId);
+            OpenPriceQtyPicker(_pendingScanItem ?? new Item { ItemId = card.ItemId, ItemName = card.Name, NameUrdu = card.NameUrdu }, card);
+        }
 
-            var types = _itemTypeService.GetActiveByItemId(card.ItemId).OrderBy(t => t.SortOrder).ToList();
-            if (!types.Any())
-            {
-                MessageBox.Show("Item has no active types.", "POS", MessageBoxButton.OK, MessageBoxImage.Warning);
+        private void OpenPriceQtyPicker(Item item, PosProductCard? card = null)
+        {
+            if (!EnsureCustomerSelectedForFirstCartItem())
                 return;
-            }
 
-            var itemLabel = string.IsNullOrWhiteSpace(card.NameUrdu)
-                ? card.Name
-                : $"{card.Name} / {card.NameUrdu}";
-
-            AvailableTypesForPicker.Clear();
-            TypeQtyRows.Clear();
-            foreach (var t in types)
+            SelectedPosProduct = card ?? new PosProductCard
             {
-                AvailableTypesForPicker.Add(t);
-                TypeQtyRows.Add(new TypeQtyRow
-                {
-                    Type = t,
-                    ItemDisplayName = itemLabel,
-                    Quantity = 0
-                });
-            }
-
-            SelectedType = types[0];
+                ItemId = item.Id,
+                Name = item.Description,
+                NameUrdu = item.NameUrdu,
+                Barcode = item.Barcode
+            };
+            _pendingScanItem = item;
+            TypeQtyRows.Clear();
+            TypeQtyRows.Add(new TypeQtyRow { ItemDisplayName = item.DisplayName });
             IsQuantityPickerOpen = false;
             IsTypePickerOpen = true;
         }
@@ -1398,6 +1552,9 @@ namespace FruitVegetableMarketPOS.ViewModels
 
         private void ConfirmTypeQuantitiesAndAdd()
         {
+            if (!EnsureCustomerSelectedForFirstCartItem())
+                return;
+
             if (IsBillingLocked)
             {
                 IsTypePickerOpen = false;
@@ -1415,16 +1572,16 @@ namespace FruitVegetableMarketPOS.ViewModels
                 return;
             }
 
-            // At least one type must have qty > 0 (decimals allowed); multiple types allowed.
-            var lines = TypeQtyRows.Where(r => r.Quantity > 0).ToList();
+            // At least one row must have price and qty > 0
+            var lines = TypeQtyRows.Where(r => r.Quantity > 0 && r.Price > 0).ToList();
             if (lines.Count == 0)
             {
-                ShowPopupError("Enter a quantity greater than 0 on at least one row.");
+                ShowPopupError("Enter price and quantity on at least one row.\nکم از کم ایک قطار میں قیمت اور مقدار درج کریں۔");
                 return;
             }
 
             foreach (var row in lines)
-                AddToCart(item, row.Type, row.Quantity);
+                AddToCart(item, row.Price, row.Quantity);
 
             IsTypePickerOpen = false;
             IsQuantityPickerOpen = false;
@@ -1433,7 +1590,7 @@ namespace FruitVegetableMarketPOS.ViewModels
             SelectedPosProduct = null;
             ShowPopupSuccess(lines.Count == 1
                 ? "✓ Added to cart."
-                : $"✓ Added {lines.Count} types to cart.");
+                : $"✓ Added {lines.Count} lines to cart.");
         }
 
         private void OpenQuantityPicker()
@@ -1454,6 +1611,9 @@ namespace FruitVegetableMarketPOS.ViewModels
 
         private void ConfirmQuantityAndAdd()
         {
+            if (!EnsureCustomerSelectedForFirstCartItem())
+                return;
+
             if (SelectedType == null)
             {
                 ShowPopupError("No type selected.");
@@ -1674,67 +1834,17 @@ namespace FruitVegetableMarketPOS.ViewModels
                 finally { _syncingDailySetup = false; }
             }
 
-            // Already on today's menu → block add (update only via Update dialog)
+            // Already on today's menu → block add
             if (_dailySelection.IsOnTodayMenu(item.Id))
             {
                 ShowPopupError(
                     $"'{item.DisplayName}' (#{item.PosCode}) is already on today's menu.\n" +
-                    "Click Update on the item card to change price or types.\n\n" +
-                    $"'{item.DisplayName}' پہلے سے آج کی فہرست میں موجود ہے۔\n" +
-                    "قیمت یا قسم بدلنے کے لیے کارڈ پر Update دبائیں۔");
+                    $"'{item.DisplayName}' پہلے سے آج کی فہرست میں موجود ہے۔");
                 return;
-            }
-
-            if (!int.TryParse((DailyTypeCountText ?? string.Empty).Trim(), out var typeCount) || typeCount < 1 || typeCount > 10)
-            {
-                SetDailyTypeCount(1, rebuild: true);
-                ShowPopupError("Select at least Type 1 (minimum 1 type / قسم, maximum 10).");
-                return;
-            }
-
-            if (DailyTypePriceRows.Count != typeCount)
-                RebuildDailyTypePriceRows(preserveTypedPrices: true);
-
-            if (DailyTypePriceRows.Count == 0)
-            {
-                ShowPopupError("Add at least one type price before saving.");
-                return;
-            }
-
-            var prices = new List<double>();
-            var notes = new List<string?>();
-            for (int i = 0; i < DailyTypePriceRows.Count; i++)
-            {
-                var raw = DailyTypePriceRows[i].PriceText?.Trim();
-                if (string.IsNullOrWhiteSpace(raw))
-                {
-                    ShowPopupError($"Enter a price for Type {i + 1} / قسم {i + 1}.");
-                    return;
-                }
-                if (!double.TryParse(raw, out var price) || price < 0)
-                {
-                    ShowPopupError($"Invalid price for Type {i + 1} / قسم {i + 1}.");
-                    return;
-                }
-                prices.Add(price);
-                notes.Add(string.IsNullOrWhiteSpace(DailyTypePriceRows[i].NoteText)
-                    ? null
-                    : DailyTypePriceRows[i].NoteText.Trim());
-            }
-
-            if (prices.Any(p => p == 0))
-            {
-                var zeroOk = MessageBox.Show(
-                    "One or more type prices are Rs.0.\nSave anyway?",
-                    "Zero Price",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question);
-                if (zeroOk != MessageBoxResult.Yes) return;
             }
 
             try
             {
-                _itemTypeService.ReplaceWithNumberedTypes(item.Id, prices, notes);
                 _dailySelection.AddItem(item.Id, _authService.CurrentUser?.Id);
 
                 var name = item.Description;
@@ -1743,7 +1853,7 @@ namespace FruitVegetableMarketPOS.ViewModels
                 LoadAllMasterItemsForSetup();
                 CatalogEvents.NotifyChanged();
 
-                ShowPopupSuccess($"✓ '{name}' added to today with {typeCount} type(s).\n✓ آج کی فہرست میں شامل کر دیا گیا۔");
+                ShowPopupSuccess($"✓ '{name}' added to today's list.\n✓ آج کی فہرست میں شامل کر دیا گیا۔");
             }
             catch (Exception ex)
             {
@@ -1767,12 +1877,15 @@ namespace FruitVegetableMarketPOS.ViewModels
             {
                 _dailySetupItemIdText = string.Empty;
                 _dailySetupSelectedItem = null;
+                _masterItemSearchText = string.Empty;
                 _dailyTypeCountText = string.Empty;
                 _selectedDailyTypeCountOption = null;
                 OnPropertyChanged(nameof(DailySetupItemIdText));
                 OnPropertyChanged(nameof(DailySetupSelectedItem));
+                OnPropertyChanged(nameof(MasterItemSearchText));
                 OnPropertyChanged(nameof(DailyTypeCountText));
                 OnPropertyChanged(nameof(SelectedDailyTypeCountOption));
+                FilterMasterItems(string.Empty);
             }
             finally
             {
@@ -1789,7 +1902,6 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             StatTotalSales = _billService.GetTodayTotal();
             StatSaleCount = _billService.GetTodayBillCount();
-            StatReturns = _billService.GetTodayReturnsTotal();
             StatCredit = _billService.GetTodayTotalCredit();
             StatRecoveredCredit = _billService.GetTodayRecoveredCredit();
             StatStoreCredit = _billService.GetTodayStoreCredit();
@@ -1832,22 +1944,54 @@ namespace FruitVegetableMarketPOS.ViewModels
                 }
             }
         }
+        private void NotifyCreditBreakdown()
+        {
+            OnPropertyChanged(nameof(ShowCreditBreakdown));
+            OnPropertyChanged(nameof(SabqaBanam));
+            OnPropertyChanged(nameof(TazaBanam));
+            OnPropertyChanged(nameof(CombinedBanam));
+            OnPropertyChanged(nameof(TotalPendingAmount));
+            OnPropertyChanged(nameof(SabqaBanamDisplay));
+            OnPropertyChanged(nameof(TazaBanamDisplay));
+            OnPropertyChanged(nameof(CombinedBanamDisplay));
+            OnPropertyChanged(nameof(TotalPendingDisplay));
+        }
+
+        private static int ParsePrefixedSequence(string? id, string prefix)
+        {
+            if (string.IsNullOrWhiteSpace(id) || id.Length < 2 ||
+                !id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return 0;
+            return int.TryParse(id[1..], out var n) ? n : 0;
+        }
+
         private void RefreshInvoiceNumbers()
         {
             try
             {
-                // Next free BillId from DB, then assign sequential provisional numbers to open tabs
-                string baseNumStr = _billService.GetNextInvoiceNumber();
-                if (!int.TryParse(baseNumStr, out int nextId)) nextId = 1;
+                string baseId = _billService.GetNextInvoiceNumber();
+                int nextNum = ParsePrefixedSequence(baseId, "B");
+                if (nextNum <= 0) nextNum = 1;
 
+                int extra = 0;
                 for (int i = 0; i < Tabs.Count; i++)
                 {
-                    Tabs[i].InvoiceNumber = (nextId + i).ToString("D5");
+                    var editingId = Tabs[i].EditingBillId;
+                    if (!string.IsNullOrWhiteSpace(editingId))
+                    {
+                        Tabs[i].InvoiceNumber = editingId;
+                        Tabs[i].TabName = $"Edit {editingId}";
+                        continue;
+                    }
+
+                    Tabs[i].InvoiceNumber = $"B{(nextNum + extra):D4}";
                     Tabs[i].TabName = $"Bill {i + 1}";
+                    extra++;
                 }
 
                 OnPropertyChanged(nameof(InvoiceNumber));
                 OnPropertyChanged(nameof(CanCloseTabs));
+                (CompleteSaleCommand as RelayCommand)?.RaiseCanExecuteChanged();
             }
             catch (Exception ex)
             {
@@ -1933,31 +2077,23 @@ namespace FruitVegetableMarketPOS.ViewModels
             StatusMessage = string.Empty;
             OnPropertyChanged(nameof(StatusMessage));
 
+            if (!EnsureCustomerSelectedForFirstCartItem())
+                return;
+
             if (IsBillingLocked)
             {
                 ShowPopupError($"{InactiveCustomerMessageEn}\n{InactiveCustomerMessageUr}");
                 return;
             }
 
-            string bc = !string.IsNullOrWhiteSpace(BarcodeInput) ? BarcodeInput : SelectedSearchItem?.Barcode ?? SelectedSearchItem?.ItemId ?? ""; 
+            string bc = !string.IsNullOrWhiteSpace(BarcodeInput) ? BarcodeInput : (SelectedSearchItem?.Barcode ?? SelectedSearchItem?.ItemId.ToString() ?? ""); 
             if (string.IsNullOrWhiteSpace(bc)) return; 
             
             var it = _itemService.GetItemByBarcode(bc)
                   ?? (int.TryParse(bc, out var id) ? _itemService.GetItemById(id) : null);
             if (it != null) 
             { 
-                var types = _itemTypeService.GetActiveByItemId(it.Id).OrderBy(t => t.SortOrder).ToList();
-                if (!types.Any())
-                {
-                    StatusMessage = "✗ Item has no active types.";
-                    OnPropertyChanged(nameof(StatusMessage));
-                    ShowPopupError("Item has no active types.");
-                    return;
-                }
-
-                var defaultType = types[0];
-                AddToCart(it, defaultType, 1.0);
-
+                OpenPriceQtyPicker(it);
                 BarcodeInput = ""; 
                 SelectedSearchItem = null; 
                 ProductSearchText = string.Empty;
@@ -1969,24 +2105,23 @@ namespace FruitVegetableMarketPOS.ViewModels
             else { StatusMessage = "✗ Product not found."; OnPropertyChanged(nameof(StatusMessage)); ShowPopupError("Product not found."); } 
         }
 
-        private void AddToCart(Item it, ItemType type, double qty)
+        private void AddToCart(Item it, double price, double qty)
         {
             if (SelectedTab == null) return;
+            if (!EnsureCustomerSelectedForFirstCartItem())
+                return;
             if (IsBillingLocked)
             {
                 ShowPopupError($"{InactiveCustomerMessageEn}\n{InactiveCustomerMessageUr}");
                 return;
             }
-            if (qty <= 0) return;
+            if (qty <= 0 || price < 0) return;
 
             var ex = SelectedTab.CartItems.FirstOrDefault(i =>
-                i.ItemId == it.ItemId.ToString() && i.TypeId == type.TypeId);
+                i.ItemId == it.ItemId.ToString() && Math.Abs(i.UnitPrice - price) < 0.0001);
 
             if (ex != null)
             {
-                // Keep unit price in sync with the selected type price
-                ex.TypeName = type.TypeName;
-                ex.UnitPrice = type.Price;
                 ex.Quantity += qty;
                 if (string.IsNullOrWhiteSpace(ex.NameUrdu) && !string.IsNullOrWhiteSpace(it.NameUrdu))
                     ex.NameUrdu = it.NameUrdu;
@@ -1995,14 +2130,12 @@ namespace FruitVegetableMarketPOS.ViewModels
             {
                 SelectedTab.CartItems.Add(new CartItem
                 {
-                    ItemId = it.ItemId,
-                    TypeId = type.TypeId,
-                    TypeName = type.TypeName,
+                    ItemId = it.ItemId.ToString(),
                     Unit = "piece",
                     Barcode = it.Barcode,
                     ItemDescription = it.Description,
                     NameUrdu = it.NameUrdu,
-                    UnitPrice = type.Price,
+                    UnitPrice = price,
                     Quantity = qty
                 });
             }
@@ -2013,19 +2146,30 @@ namespace FruitVegetableMarketPOS.ViewModels
             RefocusBarcode();
         }
 
+        private void AddToCart(Item it, ItemType type, double qty) =>
+            AddToCart(it, type.Price, qty);
+
         private void AddToCart(Item it) 
         { 
-            var types = _itemTypeService.GetActiveByItemId(it.Id).OrderBy(t => t.SortOrder).ToList();
-            if (!types.Any())
-            {
-                ShowPopupError("Item has no active types.");
+            if (!EnsureCustomerSelectedForFirstCartItem())
                 return;
+            OpenPriceQtyPicker(it);
+        }
+
+        private bool EnsureCustomerSelectedForFirstCartItem()
+        {
+            if (SelectedTab == null)
+                return false;
+
+            if (SelectedTab.CartItems.Count == 0 && SelectedCustomer == null)
+            {
+                ShowPopupError("Please select a customer before adding items.\nپہلے گاہک کا انتخاب کریں");
+                return false;
             }
 
-            var qty = Math.Max(0.001, QuantityInput);
-            AddToCart(it, types[0], qty);
-            QuantityInput = 1;
+            return true;
         }
+
         private void RemoveFromCart()
         {
             if (IsBillingLocked) return;
@@ -2086,26 +2230,24 @@ namespace FruitVegetableMarketPOS.ViewModels
         {
             double.TryParse(CashReceivedText, out var cashReceived);
             cashReceived = Math.Round(cashReceived, 2);
-            var paid = Math.Min(cashReceived, GrandTotal);
-            if (!IsCashPayment && IsWalkIn)
-                paid = GrandTotal;
-
-            var changeGiven = Math.Max(0, Math.Round(cashReceived - GrandTotal, 2));
-            int.TryParse(InvoiceNumber, out var provisionalId);
+            var paid = Math.Min(cashReceived, CombinedBanam);
+            var changeGiven = Math.Max(0, Math.Round(cashReceived - CombinedBanam, 2));
 
             var bill = new Bill
             {
-                BillId = provisionalId > 0 ? provisionalId : 0,
+                BillId = InvoiceNumber,
                 CreatedAt = DateTime.Now,
                 Type = "Sale",
                 Status = "Preview",
                 TaxAmount = TaxAmount,
                 DiscountAmount = DiscountAmount,
                 SubTotal = SubTotal,
-                CashReceived = cashReceived,
+                PreviousBalance = SabqaBanam,
+                TotalAmount = CombinedBanam,
+                Credit = TotalPendingAmount,
+                Received = paid,
+                CashTendered = cashReceived,
                 ChangeGiven = changeGiven,
-                InitialPayment = paid,
-                PaidAmount = paid,
                 PaymentMethod = SelectedPaymentMethod,
                 OnlinePaymentMethod = IsOnlinePayment
                     ? (SelectedAccount?.DisplayName ?? SelectedOnlineMethod)
@@ -2115,8 +2257,12 @@ namespace FruitVegetableMarketPOS.ViewModels
                 CustomerId = SelectedCustomer?.CustomerId,
                 Customer = SelectedCustomer,
                 UserId = _authService.CurrentUser?.Id,
-                User = _authService.CurrentUser
+                User = _authService.CurrentUser,
+                BillingAddress = SelectedBillingAddress ?? SelectedCustomer?.Address,
+                CashierDisplayName = CashierName
             };
+
+            bill.NormalizeCashReturn();
 
             foreach (var cart in CartItems)
             {
@@ -2142,49 +2288,65 @@ namespace FruitVegetableMarketPOS.ViewModels
             return bill;
         }
 
-        private void RecalculateTotal() { if (SelectedTab == null) return; SubTotal = SelectedTab.CartItems.Sum(i => i.TotalPrice); double.TryParse(DiscountText, out var d); double.TryParse(TaxText, out var t); if (d > SubTotal) { d = SubTotal; DiscountText = d.ToString("F0"); } DiscountAmount = d; TaxAmount = t; GrandTotal = Math.Max(0, SubTotal - DiscountAmount + TaxAmount); if (!IsCashPayment && IsWalkIn) { CashReceivedText = GrandTotal.ToString("F2"); } else if (!IsCashPayment && HasSelectedCustomer) { double.TryParse(CashReceivedText, out var curAmt); if (curAmt > GrandTotal || string.IsNullOrWhiteSpace(CashReceivedText)) { CashReceivedText = GrandTotal.ToString("F2"); } } CalculateChange(); OnPropertyChanged(nameof(SubTotal)); OnPropertyChanged(nameof(DiscountAmount)); OnPropertyChanged(nameof(TaxAmount)); OnPropertyChanged(nameof(GrandTotal)); OnPropertyChanged(nameof(CartItems)); OnPropertyChanged(nameof(PreviewShowTax)); (OpenCartPreviewCommand as RelayCommand)?.RaiseCanExecuteChanged(); }
-        private void CalculateChange() 
-        { 
-            if (!IsCashPayment)
+        private void RecalculateTotal()
+        {
+            if (SelectedTab == null) return;
+            SubTotal = SelectedTab.CartItems.Sum(i => i.TotalPrice);
+            double.TryParse(DiscountText, out var d);
+            double.TryParse(TaxText, out var t);
+            if (d > SubTotal) { d = SubTotal; DiscountText = d.ToString("F0"); }
+            DiscountAmount = d;
+            TaxAmount = t;
+            GrandTotal = Math.Max(0, SubTotal - DiscountAmount + TaxAmount);
+            if (!IsCashPayment && IsRegisteredCustomerSelected)
             {
-                if (HasSelectedCustomer)
-                {
-                    // Online + registered: allow partial, show due amount
-                    double.TryParse(CashReceivedText, out var onlineAmt);
-                    ChangeAmount = onlineAmt - GrandTotal;
-                }
-                else
-                {
-                    // Online + walk-in: exact payment, no change
-                    ChangeAmount = 0;
-                }
+                double.TryParse(CashReceivedText, out var curAmt);
+                if (curAmt > CombinedBanam || string.IsNullOrWhiteSpace(CashReceivedText))
+                    CashReceivedText = CombinedBanam.ToString("F2");
+            }
+            CalculateChange();
+            OnPropertyChanged(nameof(SubTotal));
+            OnPropertyChanged(nameof(DiscountAmount));
+            OnPropertyChanged(nameof(TaxAmount));
+            OnPropertyChanged(nameof(GrandTotal));
+            OnPropertyChanged(nameof(CartItems));
+            OnPropertyChanged(nameof(PreviewShowTax));
+            NotifyCreditBreakdown();
+            (OpenCartPreviewCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (CompleteSaleCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
+
+        private void CalculateChange()
+        {
+            if (IsRegisteredCustomerSelected)
+            {
+                double.TryParse(CashReceivedText, out var wasuli);
+                ChangeAmount = wasuli - CombinedBanam;
             }
             else
             {
-                bool hasCash = double.TryParse(CashReceivedText, out var c);
-                if (hasCash) 
-                    ChangeAmount = c - GrandTotal; 
-                else 
-                    ChangeAmount = -GrandTotal;
+                ChangeAmount = 0;
             }
-                
-            OnPropertyChanged(nameof(ChangeAmount)); 
-            OnPropertyChanged(nameof(ChangeAmountAbs)); 
-            OnPropertyChanged(nameof(IsChangeNegative)); 
-            OnPropertyChanged(nameof(IsChangeAmountVisible)); 
-            OnPropertyChanged(nameof(ChangeDisplayLabel)); 
-            OnPropertyChanged(nameof(ChangeDisplayBrush)); 
+
+            OnPropertyChanged(nameof(ChangeAmount));
+            OnPropertyChanged(nameof(ChangeAmountAbs));
+            OnPropertyChanged(nameof(IsChangeNegative));
+            OnPropertyChanged(nameof(IsChangeAmountVisible));
+            OnPropertyChanged(nameof(ChangeDisplayLabel));
+            OnPropertyChanged(nameof(ChangeDisplayBrush));
             OnPropertyChanged(nameof(PreviewCashReceived));
             OnPropertyChanged(nameof(PreviewChange));
             OnPropertyChanged(nameof(PreviewHasDue));
             OnPropertyChanged(nameof(PreviewPaidAmount));
             OnPropertyChanged(nameof(PreviewDueAmount));
-            OnPropertyChanged(nameof(PreviewHasCashReceived));
+            NotifyCreditBreakdown();
         }
+
         private bool CanCompleteSale()
         {
             if (SelectedTab == null || !SelectedTab.CartItems.Any()) return false;
             if (IsBillingLocked) return false;
+            if (!IsRegisteredCustomerSelected) return false;
             return true;
         }
 
@@ -2249,72 +2411,28 @@ namespace FruitVegetableMarketPOS.ViewModels
 
                 var txnTime = DateTimeHelper.CaptureTransactionTime();
 
-                // 1. Resolve Customer (GetOrCreate for Walk-in) — walk-in must have phone
-                Customer? finalCustomer = SelectedCustomer;
-                if (finalCustomer == null || finalCustomer.FullName == "Walk-in Customer")
+                if (!IsRegisteredCustomerSelected || SelectedCustomer == null)
                 {
-                    var walkInPhone = ResolveWalkInPhoneInput();
-                    if (string.IsNullOrWhiteSpace(walkInPhone) &&
-                        finalCustomer != null &&
-                        IsValidPkPhone(finalCustomer.PrimaryPhone))
-                    {
-                        walkInPhone = finalCustomer.PrimaryPhone.Trim();
-                    }
-
-                    if (string.IsNullOrWhiteSpace(walkInPhone))
-                    {
-                        StatusMessage = "✗ Walk-in phone number is required.";
-                        OnPropertyChanged(nameof(StatusMessage));
-                        ShowPopupError(FormatPhoneValidationError(walkInPhone));
-                        return;
-                    }
-
-                    if (!IsValidPkPhone(walkInPhone))
-                    {
-                        StatusMessage = $"✗ Invalid phone ({DigitsOnly(walkInPhone).Length} digits). Need exactly 11.";
-                        OnPropertyChanged(nameof(StatusMessage));
-                        ShowPopupError(FormatPhoneValidationError(walkInPhone));
-                        return;
-                    }
-
-                    WalkInPhoneInput = walkInPhone;
-
-                    // Alert if the phone number belongs to a registered customer (not a walk-in)
-                    var existing = _customerService.GetCustomerByPhone(walkInPhone);
-                    if (existing != null && existing.FullName != "Walk-in Customer")
-                    {
-                        var res = MessageBox.Show(
-                            $"The phone number '{walkInPhone}' is registered to customer '{existing.FullName}'.\n\nDo you want to proceed with this customer?",
-                            "Registered Customer Found",
-                            MessageBoxButton.YesNo,
-                            MessageBoxImage.Question);
-                        
-                        if (res == MessageBoxResult.Yes)
-                        {
-                            finalCustomer = existing;
-                        }
-                        else
-                        {
-                            return; // User wants to change the number
-                        }
-                    }
-                    else
-                    {
-                        finalCustomer = _customerService.GetOrCreateWalkIn(walkInPhone);
-                    }
+                    ShowPopupError("Please select a registered customer or add a new customer before placing the order.\nگاہک منتخب کریں یا نیا گاہک درج کریں۔");
+                    return;
                 }
+
+                var finalCustomer = SelectedCustomer;
 
                 double.TryParse(DiscountText, out var d); 
                 double.TryParse(TaxText, out var t);
                 double sub     = CartItems.Sum(i => i.TotalPrice);
                 double grand   = Math.Round(sub - d + t, 2);
+                double sabqa   = IsEditingBill
+                    ? SelectedTab.FrozenPreviousBalance
+                    : _customerService.GetPendingCredit(finalCustomer.CustomerId);
+                double totalOutstanding = sabqa + grand;
 
                 double cashReceived;
                 double paidAmount;
 
                 if (!IsCashPayment)
                 {
-                    // ── Validate online account selection ──
                     if (SelectedAccount == null)
                     {
                         StatusMessage = "✗ Please select a payment account (e.g. Bank/Easypaisa).";
@@ -2323,36 +2441,20 @@ namespace FruitVegetableMarketPOS.ViewModels
                         return;
                     }
 
-                    if (HasSelectedCustomer && !IsWalkIn)
+                    double.TryParse(CashReceivedText, out cashReceived);
+                    if (cashReceived > totalOutstanding + 0.01)
                     {
-                        // Online + registered: allow partial payment, rest goes to credit
-                        double.TryParse(CashReceivedText, out cashReceived);
-                        if (cashReceived > grand + 0.01)
-                        { StatusMessage = "✗ Amount cannot exceed grand total for online payment."; OnPropertyChanged(nameof(StatusMessage)); ShowPopupError("Amount cannot exceed grand total for online payment."); return; }
-                        paidAmount = Math.Min(cashReceived, grand);
+                        StatusMessage = "✗ Amount cannot exceed total outstanding.";
+                        OnPropertyChanged(nameof(StatusMessage));
+                        ShowPopupError("Amount cannot exceed total outstanding (سابقہ + تازہ بنام).");
+                        return;
                     }
-                    else
-                    {
-                        // Online + walk-in: exact payment, no change, no credit
-                        cashReceived = grand;
-                        paidAmount = grand;
-                    }
+                    paidAmount = Math.Min(cashReceived, totalOutstanding);
                 }
                 else
                 {
                     double.TryParse(CashReceivedText, out cashReceived);
-
-                    // For registered customers, paidAmount is capped at grandTotal (the rest is credit/due)
-                    // For walk-ins, it must be the full grandTotal
-                    paidAmount = Math.Min(cashReceived, grand);
-
-                    // For walk-in customers, enforce full payment
-                    if (IsWalkIn)
-                    {
-                        if (cashReceived < grand - 0.01)
-                        { StatusMessage = "✗ Insufficient cash."; OnPropertyChanged(nameof(StatusMessage)); ShowPopupError("Insufficient cash."); return; }
-                        paidAmount = grand; 
-                    }
+                    paidAmount = Math.Min(cashReceived, totalOutstanding);
                 }
 
                 var onlineMethod = SelectedOnlineMethod
@@ -2361,6 +2463,7 @@ namespace FruitVegetableMarketPOS.ViewModels
 
                 // Capture the tab being completed so async print / UI updates can't switch it away
                 var completedTab = SelectedTab!;
+                var editingBillId = completedTab.EditingBillId;
                 var cartSnapshot = completedTab.CartItems.Select(c => new Models.BillDescription
                 {
                     ItemInternalId = int.TryParse(c.ItemId, out var id) ? id : 0,
@@ -2375,18 +2478,31 @@ namespace FruitVegetableMarketPOS.ViewModels
                     Unit = "piece"
                 }).ToList();
 
-                var sb = _billService.CompleteBill(
-                    _authService.CurrentUser?.Id,
-                    finalCustomer?.CustomerId,
-                    cartSnapshot,
-                    d,
-                    t,
-                    cashReceived,
-                    paidAmount,
-                    SelectedBillingAddress,
-                    SelectedPaymentMethod,
-                    onlineMethod,
-                    SelectedAccount?.Id);
+                var sb = !string.IsNullOrWhiteSpace(editingBillId)
+                    ? _billService.UpdateBill(
+                        editingBillId,
+                        _authService.CurrentUser?.Id,
+                        cartSnapshot,
+                        d,
+                        t,
+                        cashReceived,
+                        paidAmount,
+                        SelectedBillingAddress,
+                        SelectedPaymentMethod,
+                        onlineMethod,
+                        SelectedAccount?.Id)
+                    : _billService.CompleteBill(
+                        _authService.CurrentUser?.Id,
+                        finalCustomer.CustomerId,
+                        cartSnapshot,
+                        d,
+                        t,
+                        cashReceived,
+                        paidAmount,
+                        SelectedBillingAddress,
+                        SelectedPaymentMethod,
+                        onlineMethod,
+                        SelectedAccount?.Id);
 
                 // Ensure Customer object is attached for PrintService
                 sb.Customer = finalCustomer;
@@ -2394,7 +2510,9 @@ namespace FruitVegetableMarketPOS.ViewModels
                 await AttemptPrint(sb);
 
                 // Real bill id from DB (may differ from provisional tab preview)
-                StatusMessage = $"✓ Sale Completed: Bill #{sb.InvoiceNumber} | {sb.PaymentStatus}";
+                StatusMessage = !string.IsNullOrWhiteSpace(editingBillId)
+                    ? $"✓ Bill Updated: #{sb.InvoiceNumber} | {sb.PaymentStatus}"
+                    : $"✓ Sale Completed: Bill #{sb.InvoiceNumber} | {sb.PaymentStatus}";
                 OnPropertyChanged(nameof(StatusMessage));
                 ShowPopupSuccess(StatusMessage);
 
@@ -2404,6 +2522,7 @@ namespace FruitVegetableMarketPOS.ViewModels
 
                 // Instant top-bar + dashboard refresh (Sales / Cash / Online / Credit)
                 LoadDashboardStats();
+                CustomerEvents.NotifyCreditsChanged();
                 SalesEvents.NotifyChanged();
             }
             catch (Exception ex) { StatusMessage = $"✗ Bill failed: {ex.Message}"; OnPropertyChanged(nameof(StatusMessage)); ShowPopupError($"Bill failed: {ex.Message}"); AppLogger.Error("Complete bill failed", ex); }
@@ -2414,16 +2533,20 @@ namespace FruitVegetableMarketPOS.ViewModels
             {
                 // Ensure line items + payment snapshot are present for the receipt
                 var full = _billRepo.GetById(b.BillId) ?? b;
-                if (full.Items == null || full.Items.Count == 0)
+                if (b.Items != null && b.Items.Count > 0)
                     full.Items = b.Items;
                 full.Customer ??= b.Customer;
-                full.CashReceived = b.CashReceived > 0 ? b.CashReceived : full.CashReceived;
+                full.Received = b.Received > 0 ? b.Received : full.Received;
+                full.CashTendered = b.CashTendered > 0 ? b.CashTendered : full.CashTendered;
                 full.ChangeGiven = b.ChangeGiven;
-                full.PaidAmount = b.PaidAmount > 0 ? b.PaidAmount : full.PaidAmount;
                 full.PaymentMethod = string.IsNullOrWhiteSpace(b.PaymentMethod) ? full.PaymentMethod : b.PaymentMethod;
                 full.OnlinePaymentMethod = b.OnlinePaymentMethod ?? full.OnlinePaymentMethod;
                 full.Account = b.Account ?? full.Account;
                 full.BillingAddress = b.BillingAddress ?? full.BillingAddress;
+                full.DiscountAmount = b.DiscountAmount > 0 ? b.DiscountAmount : full.DiscountAmount;
+                full.TaxAmount = b.TaxAmount > 0 ? b.TaxAmount : full.TaxAmount;
+                if (b.SubTotal > 0) full.SubTotal = b.SubTotal;
+                full.NormalizeCashReturn();
 
                 if (full.Items == null || full.Items.Count == 0)
                 {
@@ -2445,14 +2568,6 @@ namespace FruitVegetableMarketPOS.ViewModels
                 if (printSuccess)
                 {
                     _billRepo.UpdatePrintStatus(full.BillId, true, DateTime.Now);
-
-                    // Same printer for gate pass (no second dialog)
-                    bool gateOk = _printService.PrintGatePass(full, cashier, printer);
-                    if (!gateOk)
-                    {
-                        AppLogger.Warning($"AttemptPrint: Gate pass failed for Bill #{full.BillId}");
-                        ShowPopupError("Bill printed, but the gate pass could not be printed.\nCheck that the printer is ON and connected, then use Re-Print.");
-                    }
                     return;
                 }
 
@@ -2476,7 +2591,9 @@ namespace FruitVegetableMarketPOS.ViewModels
             SelectedTab.DiscountText = "0"; 
             SelectedTab.TaxText = "0"; 
             SelectedTab.CashReceivedText = "0"; 
-            PendingCreditAmount = 0; 
+            PendingCreditAmount = 0;
+            NotifyCreditBreakdown();
+            (CompleteSaleCommand as RelayCommand)?.RaiseCanExecuteChanged();
             SelectedPaymentMethod = "Cash";
             SelectedOnlineMethod = null;
             SelectedAccount = ActiveAccounts.FirstOrDefault();
@@ -2504,7 +2621,11 @@ namespace FruitVegetableMarketPOS.ViewModels
             if (query.Length >= 1)
             {
                 foreach (var c in _customerService.SearchCustomers(query))
+                {
+                    if (c.FullName.Equals("Walk-in Customer", StringComparison.OrdinalIgnoreCase))
+                        continue;
                     SelectedTab.CustomerSearchResults.Add(c);
+                }
 
                 if (SelectedTab.CustomerSearchResults.Count > 0)
                     SelectedSearchResult = SelectedTab.CustomerSearchResults[0];
@@ -2558,10 +2679,17 @@ namespace FruitVegetableMarketPOS.ViewModels
             SelectedTab.CustomerSearchQuery = "";
             SelectedTab.CustomerSearchResults.Clear();
             SelectedSearchResult = null;
+            SelectedTab.PreviewHistoryBill = null;
+            SelectedTab.LoadedHistoryBillId = null;
+            SelectedTab.EditingBillId = null;
+            SelectedTab.FrozenPreviousBalance = 0;
+            SelectedTab.IsHistoryPaymentOpen = false;
+            SelectedTab.IsBillDetailOpen = false;
             OnPropertyChanged(nameof(CustomerSearchQuery));
             OnPropertyChanged(nameof(CustomerSearchResults));
             OnPropertyChanged(nameof(HasCustomerSearchResults));
             OnPropertyChanged(nameof(IsCustomerDropDownOpen));
+            OnPropertyChanged(nameof(PreviewHistoryBill));
 
             if (IsCustomerInactive)
             {
@@ -2586,7 +2714,10 @@ namespace FruitVegetableMarketPOS.ViewModels
 
             // Load pending credit for warning badge
             PendingCreditAmount = _customerService.GetPendingCredit(targetCustomer.CustomerId);
+            NotifyCreditBreakdown();
+            RecalculateTotal();
             (OpenCustomerHistoryCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (CompleteSaleCommand as RelayCommand)?.RaiseCanExecuteChanged();
 
             // Populate address selection
             AvailableAddresses.Clear();
@@ -2597,11 +2728,11 @@ namespace FruitVegetableMarketPOS.ViewModels
             StatusMessage = string.Empty;
             OnPropertyChanged(nameof(StatusMessage));
         }
+        /// <summary>Remove customer from this tab only — cart items stay.</summary>
         private void ClearCustomer() 
         { 
             if (SelectedTab == null) return;
 
-            // Clear customer identity
             SelectedCustomer = null; 
             WalkInPhoneInput = "";
             SelectedTab.CustomerBills.Clear(); 
@@ -2612,26 +2743,15 @@ namespace FruitVegetableMarketPOS.ViewModels
             SelectedTab.IsBillDetailOpen = false;
             SelectedTab.PreviewHistoryBill = null;
             SelectedTab.LoadedHistoryBillId = null;
+            SelectedTab.EditingBillId = null;
+            SelectedTab.FrozenPreviousBalance = 0;
             PendingCreditAmount = 0; 
             AvailableAddresses.Clear();
             SelectedBillingAddress = null;
             IsAddingAddress = false;
 
-            // Clear cart and reset billing totals
-            foreach (var item in SelectedTab.CartItems)
-                item.PropertyChanged -= OnCartItemPropertyChanged;
-            SelectedTab.CartItems.Clear();
-            SelectedTab.DiscountText = "0";
-            SelectedTab.TaxText = "0";
-            SelectedTab.CashReceivedText = "0";
-
             RecalculateTotal();
 
-            // Notify all affected properties
-            OnPropertyChanged(nameof(CartItems));
-            OnPropertyChanged(nameof(DiscountText));
-            OnPropertyChanged(nameof(TaxText));
-            OnPropertyChanged(nameof(CashReceivedText));
             OnPropertyChanged(nameof(PreviewHistoryBill));
             OnPropertyChanged(nameof(StatusMessage));
             OnPropertyChanged(nameof(IsHistoryPaymentOpen));
@@ -2643,12 +2763,19 @@ namespace FruitVegetableMarketPOS.ViewModels
             OnPropertyChanged(nameof(IsRegisteredCustomerSelected));
             OnPropertyChanged(nameof(HasSelectedCustomer));
             OnPropertyChanged(nameof(PendingCreditAmount));
+            OnPropertyChanged(nameof(HasPendingCredit));
+            OnPropertyChanged(nameof(PendingCreditDisplay));
+            OnPropertyChanged(nameof(IsCustomerDropDownOpen));
+            NotifyCreditBreakdown();
+            (OpenCustomerHistoryCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            (CompleteSaleCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            IsCustomerHistoryOpen = false;
             OnPropertyChanged(nameof(IsCustomerInactive));
             OnPropertyChanged(nameof(IsBillingLocked));
             OnPropertyChanged(nameof(MenuOpacity));
             OnPropertyChanged(nameof(InactiveCustomerBannerVisible));
-            IsCustomerHistoryOpen = false;
-            (OpenCustomerHistoryCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            OnPropertyChanged(nameof(IsEditingBill));
+            OnPropertyChanged(nameof(CompleteSaleButtonText));
         }
 
         private void SaveAddress()
@@ -2674,7 +2801,7 @@ namespace FruitVegetableMarketPOS.ViewModels
                 ShowSystemError("Failed to save address: " + ex.Message);
             }
         }
-        private void LoadCustomerHistory(int id)
+        private void LoadCustomerHistory(string id)
         {
             if (SelectedTab == null) return;
             var bills = _billRepo.GetBillsByCustomerId(id);
@@ -2689,7 +2816,8 @@ namespace FruitVegetableMarketPOS.ViewModels
             if (!IsRegisteredCustomerSelected || SelectedCustomer == null) return;
 
             LoadCustomerHistory(SelectedCustomer.CustomerId);
-            PendingCreditAmount = _customerService.GetPendingCredit(SelectedCustomer.CustomerId);
+            if (!IsEditingBill)
+                PendingCreditAmount = _customerService.GetPendingCredit(SelectedCustomer.CustomerId);
             IsCustomerHistoryOpen = true;
         }
 
@@ -2698,6 +2826,7 @@ namespace FruitVegetableMarketPOS.ViewModels
             if (SelectedTab == null) return;
             var fresh = _billRepo.GetById(bill.BillId) ?? bill;
             fresh.Customer ??= SelectedCustomer;
+            fresh.ApplyReceiptMeta(CashierName);
             SelectedTab.PreviewHistoryBill = fresh;
             OnPropertyChanged(nameof(PreviewHistoryBill));
         }
@@ -2707,6 +2836,155 @@ namespace FruitVegetableMarketPOS.ViewModels
             if (bill == null) return;
             SetPreviewHistoryBill(bill);
             IsBillDetailOpen = true;
+        }
+
+        public void OpenDashboardBillPreview(string billId)
+        {
+            if (string.IsNullOrWhiteSpace(billId) || SelectedTab == null) return;
+
+            var bill = _billRepo.GetById(billId);
+            if (bill == null) return;
+
+            SetPreviewHistoryBill(bill);
+            IsCustomerHistoryOpen = false;
+            IsHistoryPaymentOpen = false;
+            IsBillDetailOpen = true;
+        }
+
+        public void OpenBillForEdit(string billId)
+        {
+            if (string.IsNullOrWhiteSpace(billId)) return;
+
+            try
+            {
+                var bill = _billRepo.GetById(billId);
+                if (bill == null)
+                {
+                    ShowPopupError("Bill not found.");
+                    return;
+                }
+
+                if (bill.IsOpeningBalance)
+                {
+                    ShowPopupError("Previous dues cannot be edited from billing.");
+                    return;
+                }
+
+                if (bill.BillDateTime.Date != DateTime.Today)
+                {
+                    ShowPopupError("This bill can only be edited on the same day it was created.\nتاریخ بدل گئی — ایڈٹ بند ہے۔");
+                    return;
+                }
+
+                if (!string.IsNullOrWhiteSpace(bill.CustomerId) &&
+                    _billRepo.HasLaterCustomerLedger(bill.CustomerId, bill.BillId, bill.BillDateTime))
+                {
+                    ShowPopupError("Only this customer's latest bill can be edited.\nIf an earlier bill is changed, later bills would need their credit rebuilt.\nصرف تازہ ترین بل ایڈٹ ہو سکتا ہے۔");
+                    return;
+                }
+
+                if (bill.Items == null || bill.Items.Count == 0)
+                {
+                    ShowPopupError("This bill has no items to edit.");
+                    return;
+                }
+
+                var customer = bill.Customer
+                    ?? (!string.IsNullOrWhiteSpace(bill.CustomerId)
+                        ? _customerService.GetCustomerById(bill.CustomerId)
+                        : null);
+                if (customer == null)
+                {
+                    ShowPopupError("Customer not found for this bill.");
+                    return;
+                }
+
+                if (SelectedTab == null)
+                    AddNewTab();
+
+                if (SelectedTab!.CartItems.Count > 0 && string.IsNullOrWhiteSpace(SelectedTab.EditingBillId))
+                    AddNewTab();
+
+                if (SelectedTab == null) return;
+
+                SelectedTab.EditingBillId = null;
+                SelectedTab.FrozenPreviousBalance = 0;
+                SelectedTab.CartItems.Clear();
+                SelectedTab.LoadedHistoryBillId = null;
+
+                SelectCustomer(customer);
+                if (IsBillingLocked) return;
+
+                SelectedTab.EditingBillId = bill.BillId;
+                SelectedTab.FrozenPreviousBalance = Math.Round(bill.PreviousBalance, 2);
+                SelectedTab.InvoiceNumber = bill.BillId;
+                SelectedTab.TabName = $"Edit {bill.BillId}";
+                PendingCreditAmount = SelectedTab.FrozenPreviousBalance;
+
+                foreach (var it in bill.Items)
+                {
+                    var currentItem = it.ItemInternalId > 0
+                        ? _itemService.GetItemById(it.ItemInternalId)
+                        : null;
+
+                    SelectedTab.CartItems.Add(new CartItem
+                    {
+                        ItemId = it.ItemInternalId > 0
+                            ? it.ItemInternalId.ToString()
+                            : (string.IsNullOrWhiteSpace(it.ItemId) ? "0" : it.ItemId),
+                        TypeId = it.TypeId,
+                        TypeName = it.TypeName,
+                        Unit = "piece",
+                        Barcode = currentItem?.Barcode ?? it.Barcode,
+                        ItemDescription = currentItem?.Description ?? it.ItemDescription ?? it.ItemName,
+                        NameUrdu = currentItem?.NameUrdu ?? it.NameUrdu,
+                        UnitPrice = it.UnitPrice,
+                        Quantity = it.Quantity
+                    });
+                }
+
+                SelectedTab.DiscountText = bill.DiscountAmount.ToString("0.##");
+                SelectedTab.TaxText = bill.TaxAmount.ToString("0.##");
+                OnPropertyChanged(nameof(DiscountText));
+                OnPropertyChanged(nameof(TaxText));
+
+                if (CreditService.IsOnlineMethod(bill.PaymentMethod))
+                {
+                    SelectedPaymentMethod = "Online";
+                    if (bill.AccountId.HasValue)
+                    {
+                        var account = ActiveAccounts.FirstOrDefault(a => a.Id == bill.AccountId.Value)
+                                      ?? _accountService.GetAccountById(bill.AccountId.Value);
+                        if (account != null)
+                            SelectedAccount = account;
+                    }
+                    SelectedOnlineMethod = bill.OnlinePaymentMethod ?? SelectedAccount?.DisplayName;
+                }
+                else
+                {
+                    SelectedPaymentMethod = "Cash";
+                }
+
+                if (!string.IsNullOrWhiteSpace(bill.BillingAddress))
+                    SelectedBillingAddress = bill.BillingAddress;
+
+                CashReceivedText = bill.Wasuli.ToString("0.##");
+                RecalculateTotal();
+                NotifyTabPropertiesChanged();
+                OnPropertyChanged(nameof(IsEditingBill));
+                OnPropertyChanged(nameof(CompleteSaleButtonText));
+                CloseCartBillPreview();
+                IsCustomerHistoryOpen = false;
+                IsBillDetailOpen = false;
+
+                StatusMessage = $"Editing bill #{bill.BillId} — previous credit stays Rs. {bill.PreviousBalance:N0}.";
+                OnPropertyChanged(nameof(StatusMessage));
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("OpenBillForEdit failed", ex);
+                ShowPopupError($"Could not open bill for edit.\n{ex.Message}");
+            }
         }
 
         private void PayCustomerHistoryBill(Bill? bill)
@@ -2761,7 +3039,7 @@ namespace FruitVegetableMarketPOS.ViewModels
                 {
                     SelectedTab.CartItems.Add(new CartItem 
                     { 
-                        ItemId = it.ItemId, 
+                        ItemId = it.ItemId.ToString(), 
                         TypeId = it.TypeId,
                         TypeName = it.TypeName,
                         Unit = "piece",
@@ -2796,11 +3074,22 @@ namespace FruitVegetableMarketPOS.ViewModels
                     return;
                 }
 
-                var existing = _customerService.GetCustomerByPhone(NewCustomerPhone);
+                double openingAmount = 0;
+                if (NewCustomerHasPreviousDues)
+                {
+                    if (!double.TryParse(NewCustomerOpeningBalanceAmount?.Trim(), out openingAmount) || openingAmount <= 0)
+                    {
+                        RegistrationErrorMessage = "Enter a valid previous dues amount greater than zero.";
+                        OnPropertyChanged(nameof(RegistrationErrorMessage));
+                        return;
+                    }
+                }
+
+                var existing = _customerService.GetCustomerByPhone(NewCustomerPhone.Trim());
                 if (existing != null && existing.FullName.Equals("Walk-in Customer", StringComparison.OrdinalIgnoreCase))
                 {
                     var confirmResult = MessageBox.Show(
-                        $"A Walk-in Customer with the phone number '{NewCustomerPhone}' already exists.\n\nDo you want to convert this record to a registered customer? This will preserve all previous bills and purchase history.",
+                        $"A Walk-in Customer with the phone number '{NewCustomerPhone.Trim()}' already exists.\n\nDo you want to convert this record to a registered customer? This will preserve all previous bills and purchase history.",
                         "Convert Walk-in Customer",
                         MessageBoxButton.YesNo,
                         MessageBoxImage.Question);
@@ -2811,16 +3100,25 @@ namespace FruitVegetableMarketPOS.ViewModels
 
                 var customer = new Customer
                 {
-                    Name = NewCustomerName,
-                    FullName = NewCustomerName,
-                    PrimaryPhone = NewCustomerPhone,
-                    SecondaryPhone = NewCustomerSecondaryPhone,
-                    Address = NewCustomerAddress,
-                    Address2 = NewCustomerAddress2,
-                    Address3 = NewCustomerAddress3
+                    Name = NewCustomerName.Trim(),
+                    FullName = NewCustomerName.Trim(),
+                    PrimaryPhone = NewCustomerPhone.Trim(),
+                    SecondaryPhone = string.IsNullOrWhiteSpace(NewCustomerSecondaryPhone) ? null : NewCustomerSecondaryPhone.Trim(),
+                    Address = string.IsNullOrWhiteSpace(NewCustomerAddress) ? null : NewCustomerAddress.Trim(),
+                    Address2 = string.IsNullOrWhiteSpace(NewCustomerAddress2) ? null : NewCustomerAddress2.Trim(),
+                    Address3 = string.IsNullOrWhiteSpace(NewCustomerAddress3) ? null : NewCustomerAddress3.Trim()
                 };
                 _customerService.RegisterCustomer(customer);
-                SelectCustomer(customer);
+
+                if (NewCustomerHasPreviousDues && openingAmount > 0)
+                {
+                    _creditService.CreateOpeningBalance(
+                        customer.CustomerId,
+                        openingAmount,
+                        string.IsNullOrWhiteSpace(NewCustomerOpeningBalanceNote) ? null : NewCustomerOpeningBalanceNote.Trim(),
+                        _authService.CurrentUser?.Id);
+                }
+
                 SelectCustomer(customer);
                 IsRegistrationVisible = false;
                 OnPropertyChanged(nameof(IsRegistrationVisible));
@@ -2840,6 +3138,9 @@ namespace FruitVegetableMarketPOS.ViewModels
             NewCustomerAddress = "";
             NewCustomerAddress2 = "";
             NewCustomerAddress3 = "";
+            NewCustomerHasPreviousDues = false;
+            NewCustomerOpeningBalanceAmount = "";
+            NewCustomerOpeningBalanceNote = "";
             RegistrationErrorMessage = "";
             OnPropertyChanged(nameof(NewCustomerName));
             OnPropertyChanged(nameof(NewCustomerPhone));
@@ -2847,6 +3148,10 @@ namespace FruitVegetableMarketPOS.ViewModels
             OnPropertyChanged(nameof(NewCustomerAddress));
             OnPropertyChanged(nameof(NewCustomerAddress2));
             OnPropertyChanged(nameof(NewCustomerAddress3));
+            OnPropertyChanged(nameof(NewCustomerHasPreviousDues));
+            OnPropertyChanged(nameof(ShowNewCustomerOpeningBalanceFields));
+            OnPropertyChanged(nameof(NewCustomerOpeningBalanceAmount));
+            OnPropertyChanged(nameof(NewCustomerOpeningBalanceNote));
             OnPropertyChanged(nameof(RegistrationErrorMessage));
         }
 
@@ -2950,7 +3255,13 @@ namespace FruitVegetableMarketPOS.ViewModels
                 try
                 {
                     _printService.PrintPaymentReceipt(
-                        result.Bill, result.AppliedAmount, _authService.CurrentUser?.FullName ?? "Cashier");
+                        result.Bill,
+                        result.CashReceived > 0.01 ? result.CashReceived : result.AppliedAmount,
+                        _authService.CurrentUser?.FullName ?? "Cashier",
+                        remainingAfter: result.RemainingAfter,
+                        previousBalance: result.RemainingAfter + result.AppliedAmount,
+                        paymentMethod: SelectedHistoryPaymentMethod,
+                        changeGiven: result.ChangeGiven);
                 }
                 catch (Exception pex)
                 {
@@ -2963,6 +3274,7 @@ namespace FruitVegetableMarketPOS.ViewModels
                 if (SelectedCustomer != null)
                 {
                     PendingCreditAmount = _customerService.GetPendingCredit(SelectedCustomer.CustomerId);
+                    NotifyCreditBreakdown();
                     LoadCustomerHistory(SelectedCustomer.CustomerId);
                 }
 
@@ -2985,13 +3297,44 @@ namespace FruitVegetableMarketPOS.ViewModels
             }
         }
 
-        private void NotifyTabPropertiesChanged() { OnPropertyChanged(nameof(CartItems)); OnPropertyChanged(nameof(DiscountText)); OnPropertyChanged(nameof(TaxText)); OnPropertyChanged(nameof(CashReceivedText)); OnPropertyChanged(nameof(InvoiceNumber)); OnPropertyChanged(nameof(SelectedCustomer)); OnPropertyChanged(nameof(HasSelectedCustomer)); OnPropertyChanged(nameof(IsWalkIn)); OnPropertyChanged(nameof(IsWalkInCustomerSelected)); OnPropertyChanged(nameof(IsRegisteredCustomerSelected)); OnPropertyChanged(nameof(CustomerSearchQuery)); OnPropertyChanged(nameof(CustomerSearchResults)); OnPropertyChanged(nameof(SelectedSearchResult)); OnPropertyChanged(nameof(CustomerBills)); OnPropertyChanged(nameof(PreviewHistoryBill)); OnPropertyChanged(nameof(IsHistoryPaymentOpen)); OnPropertyChanged(nameof(HistoryPaymentAmount)); OnPropertyChanged(nameof(HistoryPaymentNote)); OnPropertyChanged(nameof(HistoryPaymentError)); OnPropertyChanged(nameof(PendingCreditAmount)); OnPropertyChanged(nameof(HasPendingCredit)); OnPropertyChanged(nameof(PendingCreditDisplay)); OnPropertyChanged(nameof(SelectedBillingAddress)); OnPropertyChanged(nameof(StatusMessage)); OnPropertyChanged(nameof(IsBillDetailOpen)); }
+        private void NotifyTabPropertiesChanged()
+        {
+            OnPropertyChanged(nameof(CartItems));
+            OnPropertyChanged(nameof(DiscountText));
+            OnPropertyChanged(nameof(TaxText));
+            OnPropertyChanged(nameof(CashReceivedText));
+            OnPropertyChanged(nameof(InvoiceNumber));
+            OnPropertyChanged(nameof(SelectedCustomer));
+            OnPropertyChanged(nameof(HasSelectedCustomer));
+            OnPropertyChanged(nameof(IsWalkIn));
+            OnPropertyChanged(nameof(IsWalkInCustomerSelected));
+            OnPropertyChanged(nameof(IsRegisteredCustomerSelected));
+            OnPropertyChanged(nameof(CustomerSearchQuery));
+            OnPropertyChanged(nameof(CustomerSearchResults));
+            OnPropertyChanged(nameof(SelectedSearchResult));
+            OnPropertyChanged(nameof(CustomerBills));
+            OnPropertyChanged(nameof(PreviewHistoryBill));
+            OnPropertyChanged(nameof(IsHistoryPaymentOpen));
+            OnPropertyChanged(nameof(HistoryPaymentAmount));
+            OnPropertyChanged(nameof(HistoryPaymentNote));
+            OnPropertyChanged(nameof(HistoryPaymentError));
+            OnPropertyChanged(nameof(PendingCreditAmount));
+            OnPropertyChanged(nameof(HasPendingCredit));
+            OnPropertyChanged(nameof(PendingCreditDisplay));
+            OnPropertyChanged(nameof(SelectedBillingAddress));
+            OnPropertyChanged(nameof(StatusMessage));
+            OnPropertyChanged(nameof(IsBillDetailOpen));
+            OnPropertyChanged(nameof(IsEditingBill));
+            OnPropertyChanged(nameof(CompleteSaleButtonText));
+            NotifyCreditBreakdown();
+            (CompleteSaleCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        }
 
         private void LoadHistoryActiveAccounts()
         {
             try
             {
-                var accounts = _accountService.GetActiveAccounts();
+                var accounts = _accountService.GetOnlinePaymentAccounts();
                 HistoryActiveAccounts.Clear();
                 foreach (var account in accounts)
                     HistoryActiveAccounts.Add(account);

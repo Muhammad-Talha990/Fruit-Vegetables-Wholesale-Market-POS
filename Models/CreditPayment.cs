@@ -1,40 +1,35 @@
 using System;
 
-namespace FruitVegetableMarketPOS.Models
+namespace PMC_Wholesale_POS.Models
 {
     /// <summary>
-    /// Represents one payment installment against a credit (udhar) bill.
-    /// Maps to the "CreditPayments" table.
+    /// Customer payment record. Maps to Bill_Payments table.
     /// </summary>
     public class CreditPayment
     {
-        public int PaymentId { get; set; }
-        public int BillId { get; set; }
+        public string PaymentId { get; set; } = string.Empty;
 
-        /// <summary>Amount paid in this installment.</summary>
-        public double AmountPaid { get; set; }
+        /// <summary>Backward-compat alias.</summary>
+        public string PId { get => PaymentId; set => PaymentId = value; }
 
-        /// <summary>When this payment was recorded.</summary>
+        public string CustomerId { get; set; } = string.Empty;
+
+        public double PreviousBalance { get; set; }
+        public double Received { get; set; }
+        public double Credit { get; set; }
+
         public DateTime PaidAt { get; set; } = DateTime.Now;
 
-        /// <summary>Payment method used (Cash or Online).</summary>
+        /// <summary>Backward-compat alias.</summary>
+        public double AmountPaid { get => Received; set => Received = value; }
+
         public string PaymentMethod { get; set; } = "Cash";
-
-        /// <summary>Type of transaction (Payment or Refund).</summary>
         public string TransactionType { get; set; } = "Payment";
-
-        /// <summary>Optional cashier note for this payment.</summary>
         public string? Note { get; set; }
+        public string? CustomerName { get; set; }
+        public string? CustomerStatus { get; set; }
 
-        public string DisplayNote
-        {
-            get
-            {
-                if (!string.IsNullOrWhiteSpace(Note)) return Note;
-                if (TransactionType == "Payment") return "payment received";
-                if (TransactionType == "Refund") return "cash refunded";
-                return string.Empty;
-            }
-        }
+        public string DisplayNote =>
+            !string.IsNullOrWhiteSpace(Note) ? Note : "payment received";
     }
 }

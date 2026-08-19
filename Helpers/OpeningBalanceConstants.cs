@@ -1,4 +1,4 @@
-namespace FruitVegetableMarketPOS.Helpers
+namespace PMC_Wholesale_POS.Helpers
 {
     /// <summary>
     /// Shared identifiers for the synthetic "Previous Bills Credit" / opening-balance item and bills.

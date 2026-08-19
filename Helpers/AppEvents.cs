@@ -1,6 +1,6 @@
 using System;
 
-namespace FruitVegetableMarketPOS.Helpers
+namespace PMC_Wholesale_POS.Helpers
 {
     /// <summary>
     /// Central pub/sub — any sale, payment, return, catalog, or customer change

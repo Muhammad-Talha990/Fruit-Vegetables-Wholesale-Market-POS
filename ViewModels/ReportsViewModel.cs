@@ -4,11 +4,11 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows.Input;
-using FruitVegetableMarketPOS.Models;
-using FruitVegetableMarketPOS.Services;
-using FruitVegetableMarketPOS.Helpers;
+using PMC_Wholesale_POS.Models;
+using PMC_Wholesale_POS.Services;
+using PMC_Wholesale_POS.Helpers;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     /// <summary>
     /// ViewModel for the Reports screen.
@@ -22,7 +22,6 @@ namespace FruitVegetableMarketPOS.ViewModels
         private readonly PrintService _printService;
         private readonly AuthService _authService;
         private readonly IReturnService _returnService;
-        private readonly DailyClosingService _dailyClosingService;
         private readonly DailyItemSelectionService _dailyItemSelectionService;
 
         // ── Tab state ──────────────────────────────────────────────────────────
@@ -42,24 +41,11 @@ namespace FruitVegetableMarketPOS.ViewModels
         public ObservableCollection<CashierStat>    CashierPerformance  { get; } = new();
         public ObservableCollection<PaymentMethodStat> PaymentMethodStats { get; } = new();
 
-        private DailyClosing? _dailyClosingPreview;
-        public DailyClosing? DailyClosingPreview
-        {
-            get => _dailyClosingPreview;
-            set => SetProperty(ref _dailyClosingPreview, value);
-        }
-
         private bool _showDailyItemGrid;
         public bool ShowDailyItemGrid { get => _showDailyItemGrid; set => SetProperty(ref _showDailyItemGrid, value); }
 
-        private bool _showDailyClosingPanel;
-        public bool ShowDailyClosingPanel { get => _showDailyClosingPanel; set => SetProperty(ref _showDailyClosingPanel, value); }
-
         private bool _showDailySaleQtyGrid;
         public bool ShowDailySaleQtyGrid { get => _showDailySaleQtyGrid; set => SetProperty(ref _showDailySaleQtyGrid, value); }
-
-        private string _dailyClosingStatus = "";
-        public string DailyClosingStatus { get => _dailyClosingStatus; set => SetProperty(ref _dailyClosingStatus, value); }
 
         private List<Bill> _currentRawBills = new();
 
@@ -72,7 +58,7 @@ namespace FruitVegetableMarketPOS.ViewModels
         }
 
         public List<string> AvailableBillFilters { get; } = new()
-            { "All Transactions", "Sales Only", "Returns Only", "Credit Bills", "Paid Bills" };
+            { "All Transactions", "Sales Only", "Credit Bills", "Paid Bills" };
 
         private string _selectedBillFilter = "All Transactions";
         public string SelectedBillFilter
@@ -179,20 +165,17 @@ namespace FruitVegetableMarketPOS.ViewModels
         public ICommand PrintBillCommand        { get; }
         public ICommand CloseBillDetailCommand  { get; }
         public ICommand RefreshCommand          { get; }
-        public ICommand CloseDayCommand         { get; }
 
         // ── Constructor ────────────────────────────────────────────────────────
         public ReportsViewModel(ReportService reportService,
                                 PrintService printService, AuthService authService,
                                 IReturnService returnService,
-                                DailyClosingService dailyClosingService,
                                 DailyItemSelectionService dailyItemSelectionService)
         {
             _reportService  = reportService;
             _printService   = printService;
             _authService    = authService;
             _returnService  = returnService;
-            _dailyClosingService = dailyClosingService;
             _dailyItemSelectionService = dailyItemSelectionService;
 
             ExportReportCommand    = new RelayCommand(ExportReport);
@@ -200,7 +183,6 @@ namespace FruitVegetableMarketPOS.ViewModels
             PrintBillCommand       = new RelayCommand(obj => PrintBill(obj as Bill));
             CloseBillDetailCommand = new RelayCommand(_ => CloseBillDetail());
             RefreshCommand         = new RelayCommand(_ => GenerateReport());
-            CloseDayCommand        = new RelayCommand(_ => ExecuteCloseDay(), _ => _authService.IsAdmin && !(DailyClosingPreview?.IsClosed ?? false));
 
             AppEvents.DataChanged += OnAppDataChanged;
             GenerateReport();
@@ -232,8 +214,6 @@ namespace FruitVegetableMarketPOS.ViewModels
                     LoadDailySaleQtyReport();
                 else if (string.Equals(type, "Daily Items", StringComparison.OrdinalIgnoreCase))
                     LoadDailyItemsReport();
-                else if (string.Equals(type, "Daily Closing", StringComparison.OrdinalIgnoreCase))
-                    LoadDailyClosingReport();
                 else
                     LoadSalesReport(type, start, end);
             }
@@ -246,7 +226,6 @@ namespace FruitVegetableMarketPOS.ViewModels
         private void ConfigureUIState(string type)
         {
             ShowDailyItemGrid = false;
-            ShowDailyClosingPanel = false;
             ShowDailySaleQtyGrid = false;
 
             if (type is "Custom Range" or "Product-wise" or "Type-wise" or "Category-wise")
@@ -256,14 +235,13 @@ namespace FruitVegetableMarketPOS.ViewModels
                 FromDateLabel     = type == "Custom Range" ? "From Date" : "Start Date";
                 IsRevenueVisible  = true;
             }
-            else if (type is "Daily Items" or "Daily Closing" or "Daily Sale Qty")
+            else if (type is "Daily Items" or "Daily Sale Qty")
             {
                 IsFromDateVisible = true;
                 IsToDateVisible   = false;
                 FromDateLabel     = "Business Date";
-                IsRevenueVisible  = type is "Daily Closing" or "Daily Sale Qty";
+                IsRevenueVisible  = type == "Daily Sale Qty";
                 ShowDailyItemGrid = type == "Daily Items";
-                ShowDailyClosingPanel = type == "Daily Closing";
                 ShowDailySaleQtyGrid = type == "Daily Sale Qty";
             }
             else
@@ -312,7 +290,6 @@ namespace FruitVegetableMarketPOS.ViewModels
             ShowSalesGrid    = false;
             ShowProductGrid  = true;
             ShowDailyItemGrid = false;
-            ShowDailyClosingPanel = false;
             ShowDailySaleQtyGrid = false;
             var data = _reportService.GetProductWiseReport(start, end);
             Dispatch(() =>
@@ -329,7 +306,6 @@ namespace FruitVegetableMarketPOS.ViewModels
             ShowSalesGrid = false;
             ShowProductGrid = true;
             ShowDailyItemGrid = false;
-            ShowDailyClosingPanel = false;
             ShowDailySaleQtyGrid = false;
             var data = _reportService.GetTypeWiseReport(start, end);
             Dispatch(() =>
@@ -346,7 +322,6 @@ namespace FruitVegetableMarketPOS.ViewModels
             ShowSalesGrid = false;
             ShowProductGrid = true;
             ShowDailyItemGrid = false;
-            ShowDailyClosingPanel = false;
             ShowDailySaleQtyGrid = false;
             var data = _reportService.GetCategoryWiseReport(start, end);
             Dispatch(() =>
@@ -363,7 +338,6 @@ namespace FruitVegetableMarketPOS.ViewModels
             ShowSalesGrid = false;
             ShowProductGrid = false;
             ShowDailyItemGrid = true;
-            ShowDailyClosingPanel = false;
             ShowDailySaleQtyGrid = false;
             var businessDate = DateTimeHelper.GetBusinessDate(FromDate);
             var rows = _dailyItemSelectionService.GetDailyItemSetForDate(businessDate);
@@ -385,7 +359,6 @@ namespace FruitVegetableMarketPOS.ViewModels
             ShowSalesGrid = false;
             ShowProductGrid = false;
             ShowDailyItemGrid = false;
-            ShowDailyClosingPanel = false;
             ShowDailySaleQtyGrid = true;
 
             var data = _reportService.GetDailySaleQtyReport(FromDate.Date);
@@ -399,79 +372,11 @@ namespace FruitVegetableMarketPOS.ViewModels
             });
         }
 
-        private void LoadDailyClosingReport()
-        {
-            ShowSalesGrid = false;
-            ShowProductGrid = false;
-            ShowDailyItemGrid = false;
-            ShowDailyClosingPanel = true;
-            ShowDailySaleQtyGrid = false;
-            var businessDate = DateTimeHelper.GetBusinessDate(FromDate);
-            var preview = _dailyClosingService.GetByDate(businessDate) ?? _dailyClosingService.ComputeForDate(businessDate);
-            Dispatch(() =>
-            {
-                DailyClosingPreview = preview;
-                DailyClosingStatus = preview.IsClosed
-                    ? $"Closed at {preview.ClosedAt:dd-MMM-yyyy HH:mm}"
-                    : "Day is still OPEN — review totals then close.";
-                TotalRevenue = preview.TotalSales;
-                TotalSalesCount = preview.TotalBills;
-                TotalReturns = preview.Refunds;
-                NetSales = preview.NetSales;
-                (CloseDayCommand as RelayCommand)?.RaiseCanExecuteChanged();
-            });
-        }
-
-        private void ExecuteCloseDay()
-        {
-            try
-            {
-                if (!_authService.IsAdmin)
-                {
-                    System.Windows.MessageBox.Show("Only Admin can close the business day.", "Permission",
-                        System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
-                    return;
-                }
-
-                var businessDate = DateTimeHelper.GetBusinessDate(FromDate);
-                if (_dailyClosingService.IsClosed(businessDate))
-                {
-                    System.Windows.MessageBox.Show("This day is already closed.", "Daily Closing",
-                        System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
-                    return;
-                }
-
-                var confirm = System.Windows.MessageBox.Show(
-                    $"Close business day {businessDate}?\n\nThis stores today's sales summary. Historical bills remain available.",
-                    "Confirm Daily Closing",
-                    System.Windows.MessageBoxButton.YesNo,
-                    System.Windows.MessageBoxImage.Question);
-                if (confirm != System.Windows.MessageBoxResult.Yes) return;
-
-                var closed = _dailyClosingService.CloseDay(businessDate, _authService.CurrentUser?.Id);
-                DailyClosingPreview = closed;
-                DailyClosingStatus = $"Closed at {closed.ClosedAt:dd-MMM-yyyy HH:mm}";
-                (CloseDayCommand as RelayCommand)?.RaiseCanExecuteChanged();
-                System.Windows.MessageBox.Show(
-                    $"Day closed.\n\nBills: {closed.TotalBills}\nGross: Rs.{closed.TotalSales:N0}\nNet: Rs.{closed.NetSales:N0}",
-                    "Daily Closing",
-                    System.Windows.MessageBoxButton.OK,
-                    System.Windows.MessageBoxImage.Information);
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Error("Daily closing failed", ex);
-                System.Windows.MessageBox.Show(ex.Message, "Daily Closing Error",
-                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
-            }
-        }
-
         private void LoadSalesReport(string type, DateTime start, DateTime end)
         {
             ShowSalesGrid    = true;
             ShowProductGrid  = false;
             ShowDailyItemGrid = false;
-            ShowDailyClosingPanel = false;
             ShowDailySaleQtyGrid = false;
 
             _currentRawBills = _reportService.GetByDateRange(start, end)
@@ -480,8 +385,6 @@ namespace FruitVegetableMarketPOS.ViewModels
 
             // Bills table is sales-only; returns are in BillReturns.
             var salesData = _currentRawBills.ToList();
-            double returnsTotal = _reportService.GetReturnsTotalByDateRange(start, end);
-            int returnsCount = _reportService.GetReturnsCountByDateRange(start, end);
             double creditTotal = _reportService.GetOutstandingCreditTotal();
 
             // Analytics — isolate failures so KPIs still show if one chart query fails
@@ -506,9 +409,7 @@ namespace FruitVegetableMarketPOS.ViewModels
             {
                 TotalRevenue      = Math.Round(salesData.Sum(s => s.GrandTotal), 2);
                 TotalSalesCount   = salesData.Count;
-                TotalReturns      = Math.Round(returnsTotal, 2);
-                TotalReturnCount  = returnsCount;
-                NetSales          = Math.Round(TotalRevenue - returnsTotal, 2);
+                NetSales          = TotalRevenue;
                 OutstandingCredit = Math.Round(creditTotal, 2);
                 AvgOrderValue     = TotalSalesCount > 0 ? Math.Round(TotalRevenue / TotalSalesCount, 2) : 0;
 
@@ -527,8 +428,7 @@ namespace FruitVegetableMarketPOS.ViewModels
                     DailySalesChart.Add(new ChartDataPoint
                     {
                         Label          = label,
-                        Value          = d.TotalSales,
-                        SecondaryValue = d.TotalReturns
+                        Value          = d.TotalSales
                     });
                 }
 
@@ -618,7 +518,6 @@ namespace FruitVegetableMarketPOS.ViewModels
             filtered = SelectedBillFilter switch
             {
                 "Sales Only"   => filtered,
-                "Returns Only" => filtered.Where(_ => false), // returns are not bill rows
                 "Credit Bills" => filtered.Where(b => b.RemainingAmount > 0),
                 "Paid Bills"   => filtered.Where(b => b.RemainingAmount <= 0),
                 _              => filtered
@@ -699,50 +598,41 @@ namespace FruitVegetableMarketPOS.ViewModels
         private async void ViewBill(Bill? bill)
         {
             if (bill == null) return;
-            if (bill.IsReturn && bill.ParentBillId.HasValue)
+            if (bill.IsReturn && !string.IsNullOrEmpty(bill.ParentBillId))
             {
                 try
                 {
-                    var (original, returns) = await _returnService.GetBillWithReturnHistory(bill.ParentBillId.Value);
+                    var (original, returns) = await _returnService.GetBillWithReturnHistory(bill.ParentBillId);
                     bill.ParentBill    = original;
                     bill.ReturnHistory = new ObservableCollection<Bill>(returns.Where(r => r.BillId != bill.BillId));
-                    double prevReturns = returns.Where(r => r.BillId < bill.BillId).Sum(r => Math.Abs(r.GrandTotal));
+                    double prevReturns = returns.Where(r => string.CompareOrdinal(r.BillId, bill.BillId) < 0).Sum(r => Math.Abs(r.GrandTotal));
                     bill.RemainingDueAfterThisReturn = original.GrandTotal - prevReturns - Math.Abs(bill.GrandTotal);
                 }
                 catch (Exception ex) { AppLogger.Error("Failed to fetch return metadata for view", ex); }
             }
             SelectedHistoryBill = bill;
+            SelectedHistoryBill.ApplyReceiptMeta(_authService.CurrentUser?.FullName ?? "Cashier");
             IsBillDetailOpen    = true;
         }
 
-        private async void PrintBill(Bill? bill)
+        private void PrintBill(Bill? bill)
         {
             if (bill == null) return;
-            if (bill.IsReturn && bill.ParentBillId.HasValue && bill.ParentBill == null)
-            {
-                try
-                {
-                    var (original, returns) = await _returnService.GetBillWithReturnHistory(bill.ParentBillId.Value);
-                    bill.ParentBill    = original;
-                    bill.ReturnHistory = new ObservableCollection<Bill>(returns.Where(r => r.BillId != bill.BillId));
-                    double prevReturns = returns.Where(r => r.BillId < bill.BillId).Sum(r => Math.Abs(r.GrandTotal));
-                    bill.RemainingDueAfterThisReturn = original.GrandTotal - prevReturns - Math.Abs(bill.GrandTotal);
-                }
-                catch (Exception ex) { AppLogger.Error("Failed to fetch return metadata for print", ex); }
-            }
 
-            bool isOnline = _printService.IsPrinterOnline();
-            if (isOnline)
+            try
             {
-                bool ok = _printService.PrintReceipt(bill, _authService.CurrentUser?.FullName ?? "System Admin");
+                var full = new PMC_Wholesale_POS.Data.Repositories.BillRepository().GetById(bill.BillId) ?? bill;
+                full.Customer ??= bill.Customer;
+                bool ok = _printService.PrintReceipt(full, _authService.CurrentUser?.FullName ?? "System Admin");
                 if (!ok)
                     System.Windows.MessageBox.Show("Failed to communicate with the printer.", "Print Error",
                         System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
-            else
+            catch (Exception ex)
             {
-                System.Windows.MessageBox.Show("Printer is currently unavailable or offline.", "Printer Offline",
-                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning);
+                AppLogger.Error("Reports print failed", ex);
+                System.Windows.MessageBox.Show("Failed to print bill.", "Print Error",
+                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
             }
         }
 

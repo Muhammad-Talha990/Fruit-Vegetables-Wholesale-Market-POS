@@ -1,4 +1,4 @@
-<UserControl x:Class="FruitVegetableMarketPOS.Views.Controls.BarChartControl"
+<UserControl x:Class="PMC_Wholesale_POS.Views.Controls.BarChartControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid ClipToBounds="False">

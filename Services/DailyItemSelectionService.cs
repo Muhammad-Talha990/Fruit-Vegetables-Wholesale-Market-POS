@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using FruitVegetableMarketPOS.Data.Repositories;
-using FruitVegetableMarketPOS.Helpers;
-using FruitVegetableMarketPOS.Models;
+using PMC_Wholesale_POS.Data.Repositories;
+using PMC_Wholesale_POS.Helpers;
+using PMC_Wholesale_POS.Models;
 
-namespace FruitVegetableMarketPOS.Services
+namespace PMC_Wholesale_POS.Services
 {
     public class DailyItemSelectionService
     {
@@ -106,7 +106,7 @@ namespace FruitVegetableMarketPOS.Services
             => _repo.SetAppSetting(LastPosMenuDateKey, CurrentBusinessDate);
 
         /// <summary>Create/clear today's day-table and mark new-day setup complete.</summary>
-        public void RefreshStartFresh(int? userId)
+        public void RefreshStartFresh(int? userId = null)
         {
             var today = CurrentBusinessDate;
             _repo.EnsureDayTable(today);
@@ -115,8 +115,11 @@ namespace FruitVegetableMarketPOS.Services
         }
 
         /// <summary>Create today's day-table and fill with checked previous-day items.</summary>
-        public int ContinueWithSelected(IEnumerable<int> itemIds, int? userId)
+        public int ContinueWithSelected(IEnumerable<int>? itemIds, int? userId = null)
         {
+            if (itemIds == null)
+                return 0;
+
             var today = CurrentBusinessDate;
             var prevDate = GetPreviousMenuDate();
             var prevNotes = new Dictionary<int, string?>();

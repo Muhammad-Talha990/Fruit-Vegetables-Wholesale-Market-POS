@@ -2,10 +2,10 @@ using System;
 using System.Runtime.Versioning;
 using System.Windows.Input;
 using Microsoft.Extensions.DependencyInjection;
-using FruitVegetableMarketPOS.Services;
-using FruitVegetableMarketPOS.Views;
+using PMC_Wholesale_POS.Services;
+using PMC_Wholesale_POS.Views;
 
-namespace FruitVegetableMarketPOS.ViewModels
+namespace PMC_Wholesale_POS.ViewModels
 {
     /// <summary>
     /// Main shell ViewModel — handles navigation between views and logout.
@@ -76,7 +76,7 @@ namespace FruitVegetableMarketPOS.ViewModels
         public bool ShowSidebarHoverStrip => IsBillingScreen && !IsSidebarVisible;
 
         /// <summary>Customer ID to load when navigating to CustomerLedger view.</summary>
-        public int PendingLedgerCustomerId { get; set; }
+        public string? PendingLedgerCustomerId { get; set; }
 
         public ICommand NavigateCommand { get; }
         public ICommand LogoutCommand { get; }
@@ -130,8 +130,8 @@ namespace FruitVegetableMarketPOS.ViewModels
                 "Products"     => ActivateProducts(),
                 "Billing"      => ActivateBilling(),
                 "Reports"      => ActivateReports(),
-                "Returns"      => RefreshReturnVM(),
                 "Customers"    => CreateCustomerManagementVM(),
+                "Accounts"     => ActivateAccounts(),
                 "CustomerLedger" => CreateCustomerLedgerVM(PendingLedgerCustomerId),
 
                 _ => ActivateDashboard()
@@ -164,10 +164,23 @@ namespace FruitVegetableMarketPOS.ViewModels
 
         private bool _customersLedgerWired;
         private bool _ledgerBackWired;
+        private bool _dashboardEditWired;
 
         private DashboardViewModel ActivateDashboard()
         {
             var vm = _serviceProvider.GetRequiredService<DashboardViewModel>();
+            if (!_dashboardEditWired)
+            {
+                vm.EditBillRequested += billId =>
+                {
+                    NavigateTo("Billing");
+                    var billingVm = _serviceProvider.GetRequiredService<BillingViewModel>();
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(
+                        System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+                        new Action(() => billingVm.OpenBillForEdit(billId)));
+                };
+                _dashboardEditWired = true;
+            }
             vm.OnActivated();
             return vm;
         }
@@ -175,6 +188,13 @@ namespace FruitVegetableMarketPOS.ViewModels
         private ProductsViewModel ActivateProducts()
         {
             var vm = _serviceProvider.GetRequiredService<ProductsViewModel>();
+            vm.OnActivated();
+            return vm;
+        }
+
+        private AccountsViewModel ActivateAccounts()
+        {
+            var vm = _serviceProvider.GetRequiredService<AccountsViewModel>();
             vm.OnActivated();
             return vm;
         }
@@ -198,7 +218,7 @@ namespace FruitVegetableMarketPOS.ViewModels
                 new Action(() => vm.Warmup()));
         }
 
-        private CustomerLedgerViewModel CreateCustomerLedgerVM(int customerId)
+        private CustomerLedgerViewModel CreateCustomerLedgerVM(string? customerId)
         {
             var vm = _serviceProvider.GetRequiredService<CustomerLedgerViewModel>();
             if (!_ledgerBackWired)
@@ -206,17 +226,10 @@ namespace FruitVegetableMarketPOS.ViewModels
                 vm.GoBackRequested += () => NavigateTo("Customers");
                 _ledgerBackWired = true;
             }
-            if (customerId > 0)
+            if (!string.IsNullOrEmpty(customerId))
                 vm.Load(customerId);
             else
                 vm.OnActivated();
-            return vm;
-        }
-
-        private ReturnViewModel RefreshReturnVM()
-        {
-            var vm = _serviceProvider.GetRequiredService<ReturnViewModel>();
-            vm.OnActivated();
             return vm;
         }
 
